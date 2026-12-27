@@ -723,7 +723,7 @@ Windows cu134 另测了 FL2VA 的 **TAEH3 Native** 单帧与四帧动画预览�
 ### 实时预览和显存预算
 
 - **H3 Image V2** 可在采样过程中显示预览。四份 [H3 Image 示例](example_workflows/Tela%20H3%20Image.json)均已接入 **Tela Preview Settings**，使用 Latent2RGB，长边 512 像素，刷新间隔 1 秒。已有的 H3 Image V2 工作流可将该节点串入 options，打开 **Live Preview**。帧数和播放帧率只对视频生效。最终成图仍由所选的 Image VAE 解码。
-- 在 **Model Residency** 允许时，H3 Image V2 在 H3 常驻进程上渲染，连续出图不再每张重新加载模型，见[模型驻留](#模型驻留)。没有常驻进程时（Release After Run 且无运行中的进程、不支持常驻的环境），关闭预览的渲染沿用 `tela render`，开启 Live Preview 仍走一次性原生进程；旧版 Tela Image 节点始终使用 CLI。选择 TAEH3 Native 时，显存预算不足可能导致 Tela 跳过预览。Latent2RGB 无需额外权重。
+- 在 **Model Residency** 允许时，H3 Image V2 在 H3 常驻进程上渲染，连续出图不再每张重新加载模型，见[模型驻留](#模型驻留)。没有常驻进程时（Release After Run 且无运行中的进程、不支持常驻的环境），关闭预览的渲染沿用 `tela render`，开启 Live Preview 仍走一次性原生进程；旧版 Tela Image 节点始终使用 CLI。选择 TAEH3 Native 时，如果显存不够 Tela 解码预览，会自动改用 Latent2RGB，并在控制台提示一次。Latent2RGB 无需额外权重。
 - **视频采样**的 Live Preview 默认关闭。使用 Tela ABI 4 或 5 从 `empty latent` 开始采样时，打开它可显示**刷新间隔**（默认 1 秒）、**预览长边**（256 px）、**预览帧数**（1）和**预览解码器**。帧数大于 1 时会播放无声动画，并显示**播放帧率**（12 fps）。每次更新预览当前采样窗口。
 - **Latent2RGB** 是默认预览解码器。把 `taeh3.safetensors` 放进 `models/vae_approx`，再从 **Preview Decoder** 选择它，即可在 CPU 上用 Tiny VAE 解码一小段预览。Tiny VAE 不可用时回退到 Latent2RGB。
 - **VRAM Budget** 默认是 `auto`，也可选 `24gb` 和 `32gb`。V2 选择 `Custom` 后分别设置数值和单位，例如 `7230` 和 `MB`。V1 仍可填写 **Custom VRAM Budget**。Windows 上有工作流通过了 `3gb` 和 `4gb` 实测。低显存预算可能增加主机内存用量，本次 Linux RTX 3060 实例有 24 GiB 主机内存，`3gb` 测试时因主机内存不足中止。ComfyUI 的条件编码和 VAE 解码另有显存开销。

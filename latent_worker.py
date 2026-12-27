@@ -280,10 +280,13 @@ class LivePreview:
     def submit(self, event, progress):
         import numpy as np
         now = monotonic()
-        if now < self.next_frame or (event.is_device and self.gpu_failed):
+        # Tela sends only the latent when its TAEH3 decoder does not fit into VRAM.
+        fallback = self.native and event.denoised and not event.decoded_rgb
+        native = self.native and not fallback
+        if now < self.next_frame or (event.is_device and self.gpu_failed and not native):
             return
         self.next_frame = now + self.interval
-        if self.native:
+        if native:
             try:
                 self.submit_native(event, progress)
             except (OSError, ValueError, RuntimeError) as error:
@@ -317,6 +320,8 @@ class LivePreview:
                 except (OSError, ValueError) as error:
                     self.warn(error)
             self.publish(packet, "GPU" if event.is_device else "CPU")
+            if fallback:
+                self.warn("Tela returned no TAEH3 Native picture, usually because VRAM is short. Using Latent2RGB instead.")
         except (OSError, ValueError) as error:
             self.warn(error)
 

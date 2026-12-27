@@ -162,6 +162,33 @@ class RuntimeContracts(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertFalse(output.getvalue())
 
+    def test_native_preview_uses_the_latent_when_tela_decodes_no_picture(self):
+        latent = np.zeros((24, 5, 2, 4), dtype=np.float32)
+        rgb = np.zeros((32, 64, 3), dtype=np.uint8)
+        event = worker.ProgressEvent(video_t=5, video_h=2, video_w=4, denoised=latent.ctypes.data_as(worker.PCM))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "preview.json"
+            settings = dict(path=str(path), native_path="taeh3", frames=1, size=64, interval=0,
+                            factors=np.zeros((24, 3)), bias=[1, -1, -1])
+            view = worker.LivePreview(settings, path)
+
+            def shown():
+                view.submit(event, (2, 5))
+                with Image.open(BytesIO(base64.b64decode(json.loads(path.read_text())["jpeg"]))) as image:
+                    return image.size, image.convert("RGB").getpixel((0, 0))[0] > 128
+
+            with contextlib.redirect_stderr(StringIO()) as output:
+                self.assertEqual(shown(), ((64, 32), True))
+                self.assertEqual(shown(), ((64, 32), True))
+            self.assertEqual(output.getvalue().count("Using Latent2RGB instead"), 1)
+            # A failed copy from the GPU does not stop the pictures that Tela decodes later.
+            event.is_device = 1
+            with patch.object(worker, "open_preview_cuda", side_effect=OSError("no cudart")):
+                view.submit(event, (3, 5))
+            self.assertTrue(view.gpu_failed)
+            event.decoded_rgb, event.decoded_w, event.decoded_h = rgb.ctypes.data_as(worker.RGB), 64, 32
+            self.assertEqual(shown(), ((64, 32), False))
+
     def test_native_preview_copies_and_downsizes_inside_callback(self):
         rgb = np.zeros((6, 80, 100, 3), dtype=np.uint8)
         rgb[:, :, :, 0] = np.arange(6)[:, None, None] * 45
