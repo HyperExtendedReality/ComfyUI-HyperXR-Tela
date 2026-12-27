@@ -174,7 +174,7 @@ def _components_to_file(components, path):
     rate = Fraction(components.frame_rate).limit_denominator(1_000_000)
     if rate <= 0 or not len(frames):
         raise ValueError("Video conversion needs frames and a positive frame rate.")
-    audio = components.audio
+    audio = components.audio if components.audio and components.audio["waveform"].numel() else None
     if audio is not None:
         waveform = audio["waveform"]
         layouts = {1: "mono", 2: "stereo", 6: "5.1"}
@@ -302,6 +302,17 @@ def upright_clip(source, work):
         if sounds:
             container.mux(audio.encode())
     return target
+
+
+def has_sound(source):
+    """Whether a clip has an audio track. True as well for a file that PyAV refuses, which only Tela can judge."""
+    import av
+
+    try:
+        with av.open(str(source)) as clip:
+            return bool(clip.streams.audio)
+    except Exception:  # upright_clip() has already logged it.
+        return True
 
 
 def upright_video_source(video, work):

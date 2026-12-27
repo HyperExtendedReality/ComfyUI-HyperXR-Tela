@@ -376,6 +376,13 @@ class NodeTests(RotatedClipCase):
                     if name == "Viggle Remake":
                         self.assertEqual(command[command.index("--size") + 1], "32x64")
 
+    def test_refvsr_leaves_a_silent_clip_silent(self):
+        for sound, expected in ((True, []), (False, ["none"])):
+            with self.subTest(sound=sound):
+                command, *_ = self.render("RefVSR Video", write_clip(self.root / "clip.mp4", sound=sound))
+                self.assertEqual([b for a, b in zip(command, command[1:]) if a == "--audio"], expected)
+        self.assertTrue(media.has_sound(self.root / "missing.mp4"))
+
     def test_viggle_checks_size_and_weights_before_it_writes_a_clip(self):
         for width, error in ((1000, "multiples of 32"), (960, "weight is missing")):
             with (self.subTest(error), patch.object(viggle, "upright_video_source") as copy,

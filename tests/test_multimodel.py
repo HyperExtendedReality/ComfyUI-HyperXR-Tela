@@ -275,6 +275,10 @@ class FamilyTests(unittest.TestCase):
                     pcm = torch.cat([torch.from_numpy(frame.to_ndarray()) for frame in clip.decode(audio=0)], dim=-1)
                     # The samples of all channels are interleaved.
                     self.assertTrue(torch.equal(pcm.reshape(3200, -1).T, sound["waveform"][0]))
+        data.audio = dict(waveform=torch.zeros(1, 2, 0), sample_rate=48000)
+        media._components_to_file(data, path)
+        with av.open(str(path)) as clip:
+            self.assertFalse(clip.streams.audio)
 
     def test_viggle_size_widgets(self):
         for cls in (viggle.TelaViggleRemake, v2.TelaViggleRemakeV2):

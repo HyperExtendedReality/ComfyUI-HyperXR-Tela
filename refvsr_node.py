@@ -3,8 +3,8 @@ from comfy_api.latest import io
 
 from .backend import (allocate_comfy_task_directory, executable_features, find_executable, require_stage2_warmup,
                       temporary_inputs)
-from .cli_media import (keep_comfy_models, pictures_input, run_cli, runtime_args, upright_video_source, video_output,
-                        weight_input, weight_path, write_pictures, write_prompt)
+from .cli_media import (has_sound, keep_comfy_models, pictures_input, run_cli, runtime_args, upright_video_source,
+                        video_output, weight_input, weight_path, write_pictures, write_prompt)
 from .latent_worker import latent_upscaler_argument, uses_refine_modifiers
 from .lora_modes import lora_arguments
 from .nodes import TelaRuntimeNode
@@ -96,8 +96,10 @@ class TelaRefVSRVideo(TelaRuntimeNode):
                     "--text-encoder", str(weight_path("text_encoders", model["text_encoder"])),
                     "--video-vae", str(vae), "--video-vae-decode", str(vae),
                     "--audio-vae", str(weight_path("vae", model["audio_vae"])),
-                    "--canvas", str(upright_video_source(video, work)), "--prompt", write_prompt(work, prompt),
+                    "--canvas", str(source := upright_video_source(video, work)), "--prompt", write_prompt(work, prompt),
                     "--seed", str(seed), "--vram-budget", budget, "--latent-upscaler", latent_upscaler_argument(spec)]
+            if not has_sound(source):  # Tela would make up a soundtrack.
+                args.extend(["--audio", "none"])
             # "none" first: with the checkpoint of its default preset, Tela would add the LoRA and Spark of that preset.
             for item in ("none", *lora_arguments(checkpoint, model.get("lora_stack") or ())):
                 args.extend(["--lora", item])
