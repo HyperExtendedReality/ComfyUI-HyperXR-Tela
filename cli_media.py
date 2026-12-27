@@ -88,7 +88,7 @@ def runtime_values(settings, *, h3=False, frames=None):
             raise ValueError("Window Settings needs a video generation node.")
         if settings.get("force_single_pass"):
             if not frames:
-                raise ValueError("Set Frames on Viggle Remake to use Force Single Pass.")
+                raise ValueError("Set Frames to use Force Single Pass.")
             opts["window-frames"] = frames
         else:
             windows = settings["window_settings"]

@@ -33,6 +33,15 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ## Release history
 
+### Unreleased
+
+**[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** replaces the soundtrack of an existing clip. Connect **Tela H3 Models** and a `VIDEO`, then describe the sounds you want. One render returns both the video with its new soundtrack and a separate `AUDIO` output. Requires Tela v0.5.22 or newer. [Timing and format limits](#more-models-and-standalone-upscaling)
+
+Thanks to [@chobitsnerv](https://github.com/chobitsnerv) for [PR #82](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/82).
+
+<details>
+<summary>Earlier releases · 0.28.1 through 0.18.0</summary>
+
 ### Changes in 0.28.1 · H3 memory, RefVSR and audio continuation
 
 Update the plugin and restart ComfyUI. Saved workflows keep their existing connections and settings. Tela v0.6.1 remains the recommended runtime.
@@ -44,9 +53,6 @@ Update the plugin and restart ComfyUI. Saved workflows keep their existing conne
 - **Windows paths** with Chinese or accented characters now work for RefMods and model files loaded through the unified Tela library.
 
 Thanks to [@chobitsnerv](https://github.com/chobitsnerv) for [PR #80](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/80).
-
-<details>
-<summary>Earlier releases · 0.28.0 through 0.18.0</summary>
 
 ### Changes in 0.28.0 · Tela v0.6.1, Spark warmup and Prefix Noise
 
@@ -431,12 +437,17 @@ These examples default to **Tela v0.6.1**. Restart ComfyUI after upgrading the p
 | Upscale videos | [RelayVSR video upscaler](example_workflows/Tela%20RelayVSR%20Video%20Upscaler.json) · [SeedVR2 video upscaler](example_workflows/Tela%20SeedVR2%20Video%20Upscaler.json) | Both examples upscale the full clip by 2×. For H3 or VHS frames, first use Create Video with the actual frame rate and optional audio. |
 | Animate a reference with sound | [FastH3 Omni V2](example_workflows/Tela%20FastH3%20Omni%20V2.json) | Ref2VA V2 first pass, Euler, 8 steps, video shift 6, audio shift 3. No acceleration LoRA needed. |
 | Replace a subject or edit a clip | [Viggle Swap](example_workflows/Tela%20Viggle%20Remake%20Swap.json) · [Viggle Edit](example_workflows/Tela%20Viggle%20Remake%20Edit.json) | Match the full checkpoint to the task. Connect video first, then pictures. Set Picture Count to the total number of images across batches. To pin only the second picture at frame zero, enable Pin Picture 2 and set Frame 2 to 0. Adjust the 22-frame sample and size for your footage. |
+| Give a clip new sound | [Dub Video](example_workflows/Tela%20Dub%20Video.json) | Ref2VA with the default steps, no LoRA needed. Describe the sound in the prompt. |
 
 **Viggle output size**　Swap and Edit default to `Megapixels`, targeting 0.5 MP at the source video's aspect ratio. `Match Source` rounds each source dimension to the nearest multiple of 32. `Custom` sets width and height in steps of 32. Old blank sizes use `Tela Default`. Existing API prompts and linked `size` strings still work. New API prompts use `size_mode` with `megapixels` or `width` and `height`.
 
 **Viggle source video**　With Frames at 0, Tela uses the whole clip at 24 fps, shortened to 17 × n + 5 frames. `Guide Megapixels`, under Advanced, sets the pixel area at which Tela reads the clip. Leave it at 0 to read the clip at the output size. A smaller area means less work: in [Tela's own test](https://github.com/sfumato-ai/tela/blob/v0.5.25/README.md#8--viggle-remake-character-swap--video-editing), a 0.57 MP result took 64.5 s instead of 89.0 s with a 0.28 MP guide (RTX 3090, 90 frames). The plugin has not repeated this test.
 
 **Viggle pins**　Leave Picture Count at 0 to hide the pin rows. Count images across all batches up to the last picture you want to pin. Picture numbering starts at 1 and video frame numbering starts at 0.
+
+**Dub Video**　Ref2VA and FL2VA checkpoints both work. Tela watches the clip at 24 fps, shortened to 17 × n + 5 frames, so up to 0.7 seconds at the end stay silent. `Megapixels` sets the size at which the model watches the clip. The picture in the result keeps its own size and frame rate. MP4, MOV and WebM keep their container, other formats become MKV. A clip that was trimmed, cropped or made from images has no file yet, so ComfyUI encodes it first, the way Save Video does. A phone clip with a 90° or 270° rotation tag keeps its tag, but temporarily needs about 2 to 8 GB per minute of 1080p. Speech is not guaranteed to match lip movements. If the frame rate of a clip varies, the sound can drift, so convert such a clip to a constant frame rate first.
+
+**Video encoding** · Dub Video forwards the codec and preset from **Tela Video Encoding Options**. Tela copies the source video stream during dubbing, so these settings do not change the picture. **Save Video** has its own encoding settings.
 
 **Where to put weights**　Paths below are relative to ComfyUI's models directory. Subfolders and extra model roots work. Select your own names in the dropdowns.
 
@@ -447,7 +458,7 @@ These examples default to **Tela v0.6.1**. Restart ComfyUI after upgrading the p
 
 **Upscaler settings**　When changing family, select the matching weights, decoder and scale. Pick files from upscale_models, diffusion_models, vae and SEEDVR2. Blank fields are omitted. Zero is explicit. SeedVR2 uses 0 for automatic batch and tile, and off disables color correction. RelayVSR accepts detail 0. The video node sends a whole clip, passing unedited local files directly and writing temporary files for components and for phone clips with a 90° or 270° rotation tag. With direct file input, Tela 0.5.22 may re-encode audio and change frame counts and duration on variable-frame-rate clips. Create Video supplies a single frame rate, so it cannot restore the original per-frame timestamps. For precise sync, check audio start and end times even on constant-frame-rate clips. Native H3 M+N upscaling still runs during sampling.
 
-**Prompts and paths in video files**　Tela writes the prompt, the settings and the full paths of your model files into every video from Tela Render, Viggle, RefVSR Video and the video upscaler. Save Video keeps this text. Tela v0.5.20 and older never write it. Start ComfyUI with `--disable-metadata` to leave it out. ComfyUI then also saves no workflow in your images and videos, so you cannot load it from these files later.
+**Prompts and paths in video files**　Tela writes the prompt, the settings and the full paths of your model files into every video from Tela Render, Viggle, RefVSR Video, Dub Video and the video upscaler. Save Video keeps this text. Tela v0.5.20 and older never write it. Start ComfyUI with `--disable-metadata` to leave it out. ComfyUI then also saves no workflow in your images and videos, so you cannot load it from these files later.
 
 ### Capability matrix
 
@@ -914,6 +925,7 @@ The test machine stored weights on local disk and used `H3_HOST_RAM_MB=18432` an
 | **Tela Image Upscaler V2 🐑** | Connect Tela Upscaler Options to upscale `IMAGE` inputs with RelayVSR or SeedVR2. Batches run one image at a time. |
 | **Tela Video Upscaler V2 🐑** | Connect Tela Upscaler Options and a full `VIDEO` clip, then send the output to **Save Video**. |
 | **Tela Viggle Remake V2 🐑** | Choose Swap or Edit in Tela Viggle Options. Connect a source clip and a character picture or edited first frame. |
+| **Tela Dub Video 🐑** | Connect Tela H3 Models and a `VIDEO` clip, and describe the sound. Returns the clip with its new soundtrack, and the soundtrack as `AUDIO`. |
 | **Tela FL2VA Sampler 🐑** | Text-to-video and keyframe generation. Connect an optional `First Frame` or `Last Frame`. |
 | **Tela Ref2VA Sampler 🐑** | Multimodal reference-to-video. Connect ordered reference images, a guide video, and reference audio. |
 | **Tela Create RefMod 🐑** | Save pictures, video frames and audio under `models/refmods/` or connect `options` directly to Ref2VA. |

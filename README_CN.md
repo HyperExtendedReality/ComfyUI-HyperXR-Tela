@@ -33,6 +33,15 @@
 
 ## 更新历史
 
+### 未发布
+
+**[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** 为已有视频替换音轨。接入 **Tela H3 Models** 和 `VIDEO`，用提示词描述希望听到的声音。一次运行即可得到配音后的视频和独立的 `AUDIO` 音轨。需要 Tela v0.5.22 或更高版本。[时长与格式限制](#更多模型与独立超分)
+
+感谢 [@chobitsnerv](https://github.com/chobitsnerv) 提交 [PR #82](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/82)。
+
+<details>
+<summary>历史更新记录 · 0.28.1 至 0.18.0</summary>
+
 ### 0.28.1 更新 · H3 显存回收、RefVSR 与音频续接修复
 
 更新插件后重启 ComfyUI 即可。旧工作流的连线和控件设置保持不变，推荐运行时仍为 Tela v0.6.1。
@@ -44,9 +53,6 @@
 - **Windows 中文路径** 修复了通过 Tela 统一动态库加载 RefMod 和模型时，文件名或目录含中文、重音字母可能报错的问题。
 
 感谢 [@chobitsnerv](https://github.com/chobitsnerv) 提交 [PR #80](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/80)。
-
-<details>
-<summary>历史更新记录 · 0.28.0 至 0.18.0</summary>
 
 ### 0.28.0 更新 · Tela v0.6.1、二阶段 Spark 预热与视频历史加噪
 
@@ -431,12 +437,17 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 | 放大已有视频 | [RelayVSR 视频放大](example_workflows/Tela%20RelayVSR%20Video%20Upscaler.json) · [SeedVR2 视频放大](example_workflows/Tela%20SeedVR2%20Video%20Upscaler.json) | 两份示例都对整段视频做 2 倍放大。使用 H3 或 VHS 帧序列时，先接 Create Video，填写实际帧率并按需接入音轨。 |
 | 参考图生成有声视频 | [FastH3 Omni V2](example_workflows/Tela%20FastH3%20Omni%20V2.json) | 使用 Ref2VA V2 一采，Euler 8 步、视频偏移 6、音频偏移 3。无需加速 LoRA。 |
 | 视频换角或编辑 | [Viggle Swap](example_workflows/Tela%20Viggle%20Remake%20Swap.json) · [Viggle Edit](example_workflows/Tela%20Viggle%20Remake%20Edit.json) | 选择对应的完整模型和任务。先接视频，再接图片。Picture Count 按图片批次展开后的总张数设置。仅钉第二张图时，打开 Pin Picture 2，将 Frame 2 设为 0。示例为 22 帧小样，按素材调整尺寸和帧数。 |
+| 为视频配音 | [Dub Video](example_workflows/Tela%20Dub%20Video.json) | 使用 Ref2VA 和默认步数，无需 LoRA。在提示词里描述声音。 |
 
 **Viggle 输出尺寸**　Swap 和 Edit 默认使用 `Megapixels`，按输入视频的比例以 0.5 MP 为目标计算尺寸。`Match Source` 将源视频宽高就近对齐到 32 的倍数。`Custom` 可单独设置宽高，步长为 32。旧图的空尺寸对应 `Tela Default`，保留 Tela 的默认行为。旧 API 和外接的 `size` 字符串仍有效。新 API 使用 `size_mode` 搭配 `megapixels` 或 `width`、`height`。
 
 **Viggle 源视频**　Frames 填 0 时，Tela 使用整段视频，按 24 fps 计，并缩短到 17 × n + 5 帧。高级选项里的 `Guide Megapixels` 设置 Tela 读取源视频时的像素面积，填 0 则按输出尺寸读取。面积越小，计算量越小。[上游测试](https://github.com/sfumato-ai/tela/blob/v0.5.25/README.md#8--viggle-remake-character-swap--video-editing)中，输出 0.57 MP、按 0.28 MP 读取时，耗时由 89.0 秒降到 64.5 秒（RTX 3090，90 帧）。插件未复测。
 
 **Viggle 钉帧**　Picture Count 为 0 时不显示钉帧行。按所有图片批次展开后的顺序计数，填到需要钉帧的最后一张图即可。图片编号从 1 开始，视频帧号从 0 开始。
+
+**Dub Video 配音**　Ref2VA 和 FL2VA 主模型都可以用。Tela 按 24 fps 观看视频，并缩短到 17 × n + 5 帧，所以结尾最多有 0.7 秒无声。`Megapixels` 只决定模型观看时的画面大小，成片保留原来的尺寸和帧率。MP4、MOV 和 WebM 沿用原容器，其他格式输出为 MKV。裁剪过的视频和由图片组成的视频还没有文件，ComfyUI 会先按 Save Video 的方式编码一次。带 90° 或 270° 旋转标记的手机视频会保留标记，但每分钟 1080p 视频暂时需要约 2–8 GB 空间。不保证口型同步。可变帧率的视频可能音画错位，请先转成固定帧率。
+
+**视频编码** · Dub Video 会将 **Tela Video Encoding Options** 中的编码器和预设传给 Tela。配音时 Tela 直接复制源视频流，因此这些设置不会改变画面。下游 **Save Video** 有自己的编码设置。
 
 **模型放置**　以下路径相对于 ComfyUI 的 models 目录。支持子目录和额外模型目录，名称不同可在下拉框中重新选择。
 
@@ -447,7 +458,7 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 
 **超分设置**　切换 family 时请同时选择匹配的主模型、解码器和倍率。支持从 upscale_models、diffusion_models、vae 与 SEEDVR2 选取对应文件。空白字段省略，0 会传给 Tela。SeedVR2 的 batch 和 tile 填 0 表示自动，color_fix 选 off 关闭校色。RelayVSR 的 detail 可以为 0。视频节点按整段调用，未裁切的文件直接传入，来自组件的帧和音频，以及带 90° 或 270° 旋转标记的手机视频，会写入临时文件。视频文件直传时，Tela 0.5.22 可能重编码音频，改变变帧率素材的帧数和时长。经 Create Video 组装时，组件只提供一个帧率，无法还原原片的逐帧时间戳。即使是恒帧率视频，也建议在需要精确对齐时核对输出音轨的起止时间。H3 的 M+N 原生放大仍在采样过程中执行。
 
-**视频文件中的提示词与路径**　Tela 会把提示词、设置和模型文件的完整路径写进 Tela Render、Viggle、RefVSR Video 和视频放大节点输出的视频，Save Video 保存时会保留这些文字。Tela v0.5.20 及更早版本不会写入。启动 ComfyUI 时加上 `--disable-metadata` 即可不写入。此时 ComfyUI 保存的图片和视频中也不再包含工作流，以后无法从这些文件载入工作流。
+**视频文件中的提示词与路径**　Tela 会把提示词、设置和模型文件的完整路径写进 Tela Render、Viggle、RefVSR Video、Dub Video 和视频放大节点输出的视频，Save Video 保存时会保留这些文字。Tela v0.5.20 及更早版本不会写入。启动 ComfyUI 时加上 `--disable-metadata` 即可不写入。此时 ComfyUI 保存的图片和视频中也不再包含工作流，以后无法从这些文件载入工作流。
 
 ### 功能与版本支持
 
@@ -913,6 +924,7 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 | **Tela Image Upscaler V2 🐑** | 连接 Tela Upscaler Options，使用 RelayVSR 或 SeedVR2 放大 `IMAGE`，批次按顺序逐张处理。 |
 | **Tela Video Upscaler V2 🐑** | 连接 Tela Upscaler Options，输入整段 `VIDEO`，输出接 **保存视频**。 |
 | **Tela Viggle Remake V2 🐑** | 在 Tela Viggle Options 中选择 Swap 或 Edit，接入源视频和角色图或编辑后的首帧。 |
+| **Tela Dub Video 🐑** | 接入 Tela H3 Models 和 `VIDEO`，描述需要的声音。输出带新音轨的视频，并另外输出 `AUDIO`。 |
 | **Tela FL2VA Sampler 🐑** | 文生视频及首尾帧生成。可按需接 `First Frame` 和 `Last Frame`。 |
 | **Tela Ref2VA Sampler 🐑** | 全能参考。接入有序参考图、参考视频和参考音频。 |
 | **Tela Create RefMod 🐑** | 把图片、视频画面和声音编码到 `models/refmods/`，也可通过 `options` 直接接入 Ref2VA。 |
