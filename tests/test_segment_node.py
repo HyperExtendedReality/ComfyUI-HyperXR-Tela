@@ -1,6 +1,8 @@
+import asyncio
 import json
 from pathlib import Path
 import sys
+import threading
 import unittest
 from itertools import product
 from types import SimpleNamespace
@@ -12,6 +14,10 @@ from _comfy_stubs import load_plugin_module
 
 segment = load_plugin_module("segment_node")
 sampler = load_plugin_module("sampler_node")
+
+
+def validate(*args):
+    return asyncio.run(segment.TelaSegmentSamplerV1.validate_inputs(*args))
 
 
 def nested(values):
@@ -162,7 +168,6 @@ class SegmentTest(unittest.TestCase):
             self.assertTrue(torch.all(sound == 3))
 
     def test_shared_continuation_controls_linked_and_resolved(self):
-        validate = segment.TelaSegmentSamplerV1.validate_inputs
         self.assertTrue(validate(None, "empty latent"))
         self.assertTrue(validate("audio_video", None))
         self.assertEqual(validate("invalid"), "Unknown continuation_mode.")
@@ -298,12 +303,19 @@ class SegmentTest(unittest.TestCase):
         self.assertTrue(torch.all(out[:, :, :12] == 4))
         self.assertTrue(torch.all(out[:, :, 12:] == 7))
 
+    def test_version_check_leaves_the_web_server_free(self):
+        threads = []
+        with patch.object(segment, "audio_continuation_path", side_effect=lambda: threads.append(threading.current_thread())):
+            self.assertTrue(validate("audio_video"))
+        self.assertEqual(len(threads), 1)
+        self.assertIsNot(threads[0], threading.main_thread())
+
     def test_window_pass_uses_last_39_frames_then_replays_picture_with_that_track(self):
         pcm = torch.linspace(-0.8, 0.8, 74400).view(1, 1, -1)
         prior = with_pcm(latent(7, steps=17), {"waveform": pcm, "sample_rate": 32000})
         with (patch.object(segment, "audio_continuation_path", return_value="window"),
               patch.object(segment, "sample_h3", side_effect=self.fake) as sample):
-            self.assertTrue(segment.TelaSegmentSamplerV1.validate_inputs("audio_video"))
+            self.assertTrue(validate("audio_video"))
             result = self.run_node(previous=prior, history_frames=39, samples=latent(steps=17),
                                    continuation_mode="audio_video")
             first, replay = [call.kwargs for call in sample.call_args_list]
@@ -440,9 +452,9 @@ class SegmentTest(unittest.TestCase):
     def test_audio_modes_fail_before_sampling_on_unsupported_runtime(self):
         with (patch.object(segment, "audio_continuation_path", side_effect=ValueError("select video_only")),
               patch.object(segment, "sample_h3") as sample):
-            self.assertTrue(segment.TelaSegmentSamplerV1.validate_inputs())
+            self.assertTrue(validate())
             for mode in ("audio_only", "audio_video"):
-                self.assertIn("video_only", segment.TelaSegmentSamplerV1.validate_inputs(mode))
+                self.assertIn("video_only", validate(mode))
                 with self.assertRaisesRegex(ValueError, "video_only"):
                     self.run_node(previous=latent(7), history_frames=22, continuation_mode=mode)
                 with self.assertRaisesRegex(ValueError, "av_latent"):
@@ -634,7 +646,6 @@ class SegmentTest(unittest.TestCase):
         self.assertEqual(segment.CONTINUATION_MODES, ["video_only", "audio_video", "audio_only"])
         control = segment.TelaContinuationSettings.execute(latent(), mode, "anchor", .25, 22)
         self.assertEqual(tuple(control.args[:4]), ("anchor", .25, mode, 22))
-        validate = segment.TelaSegmentSamplerV1.validate_inputs
         with patch.object(segment, "audio_continuation_path", side_effect=AssertionError("no probe")):
             self.assertTrue(validate(mode, "empty latent"))
             self.assertTrue(validate(mode, "input latent"))
