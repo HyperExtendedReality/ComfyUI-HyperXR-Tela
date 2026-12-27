@@ -4,7 +4,7 @@
 
 [Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**Plugin version 0.28.3** · 2026-12-27
+**Plugin version 0.28.4** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,14 +33,24 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ## Release history
 
+### Changes in 0.28.4 · Canvas upscaling, Viggle pins and preview options
+
+- **H3 Canvas** with a mask now returns the second pass at the requested size when using Native Upscale (Tela v0.5.24+). Same-size refinement keeps the original dimensions.
+- **Viggle Options** restores pin controls when importing API workflows. Set **Keyframe Until** to `0` to keep pins active throughout windowed sampling. The default remains `0.9`.
+- **Preview Decoder** now offers **TAEH3 Native (Auto Fallback)**. When Tela provides only a latent at a step, this option displays Latent2RGB. The original **TAEH3 Native** setting keeps its behavior.
+- Ideogram keeps aligned sizes such as 1280 × 720. RefVSR Video keeps clips without an audio track silent. The two FL2V Turbo examples now use `branch`. Saved LoRA settings are unchanged.
+- Runtime startup errors include more detail. The README and tooltips clarify seed behavior, memory settings and attention precision.
+
+Update the plugin and restart ComfyUI. Tela v0.6.1 remains the recommended runtime. Thanks to [chobitsnerv](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/94) for these contributions.
+
+<details>
+<summary>Earlier releases · 0.28.3 through 0.18.0</summary>
+
 ### Changes in 0.28.3 · Dense attention precision
 
 **Tela Tuning Settings → Attention Precision** now offers `f16` for dense attention. To use dense attention throughout an H3 render, also select `dense` in **Tela Runtime Settings → Attention**. Choosing `f16` alone leaves Spark and sparse attention precision unchanged. [#83](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/83)
 
 Update the plugin and restart ComfyUI. Existing workflows keep their settings and connections. Tela v0.6.1 remains the recommended runtime.
-
-<details>
-<summary>Earlier releases · 0.28.2 through 0.18.0</summary>
 
 ### Changes in 0.28.2 · H3 video dubbing
 

@@ -4,7 +4,7 @@
 
 [Tela 官方项目](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**插件版本 0.28.3** · 2026-12-27
+**插件版本 0.28.4** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,14 +33,24 @@
 
 ## 更新历史
 
+### 0.28.4 更新 · 画布放大、Viggle 钉帧与预览选项
+
+- **H3 Canvas** 接入遮罩并配合原生放大时，现可按二阶段目标尺寸返回画面，需要 Tela v0.5.24 或更高版本。等尺寸精修仍保持原尺寸。
+- **Viggle Options** 导入 API 工作流后会恢复钉帧控件。分窗采样时可将 **Keyframe Until** 设为 `0`，让钉帧全程生效。默认值仍为 `0.9`。
+- **Preview Decoder** 新增 **TAEH3 Native (Auto Fallback)**。开启后，若某一步只收到潜空间数据，就用 Latent2RGB 显示该步预览。原有 **TAEH3 Native** 行为不变。
+- Ideogram 能保留 1280 × 720 等对齐尺寸。RefVSR Video 放大没有音轨的视频时保持静音。两份 FL2V Turbo 示例改用 `branch`，已保存的工作流保留原 LoRA 设置。
+- 运行时启动失败时会显示更具体的原因。补充了种子、内存和注意力精度等选项说明。
+
+更新插件并重启 ComfyUI 即可。推荐运行时仍为 Tela v0.6.1。感谢 [chobitsnerv](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/94) 的贡献。
+
+<details>
+<summary>历史更新记录 · 0.28.3 至 0.18.0</summary>
+
 ### 0.28.3 更新 · Dense 注意力精度
 
 **Tela Tuning Settings → Attention Precision** 新增 `f16`。如果希望 H3 全程使用 Dense 注意力，请同时将 **Tela Runtime Settings → Attention** 设为 `dense`。单独选择 `f16` 不会关闭 Spark，也不会改变稀疏注意力精度。[#83](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/83)
 
 更新插件后重启 ComfyUI 即可。已有工作流保留原来的设置和接线。推荐运行时仍为 Tela v0.6.1。
-
-<details>
-<summary>历史更新记录 · 0.28.2 至 0.18.0</summary>
 
 ### 0.28.2 更新 · H3 视频配音
 
