@@ -81,8 +81,9 @@ class TelaIdeogramImage(TelaRuntimeNode):
                 io.String.Input("prompt", multiline=True),
                 io.Combo.Input("size_mode", options=["custom", "match first picture"],
                                tooltip="Match omits width and height. 匹配首张参考图时忽略下方宽高。"),
-                io.Int.Input("width", default=1024, min=1, max=16384, step=16),
-                io.Int.Input("height", default=1024, min=1, max=16384, step=16),
+                # ComfyUI rounds what is typed to the minimum plus whole steps. Tela takes multiples of 16.
+                io.Int.Input("width", default=1024, min=0, max=16384, step=16),
+                io.Int.Input("height", default=1024, min=0, max=16384, step=16),
                 io.Int.Input("steps", default=0, min=0, max=1000, display_name="Steps (0 = Default)"),
                 io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
                 io.String.Input("vram_budget", default="auto"),

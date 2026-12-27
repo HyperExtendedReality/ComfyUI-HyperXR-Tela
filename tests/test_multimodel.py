@@ -196,6 +196,13 @@ class FamilyTests(unittest.TestCase):
                     prompt="edit", size_mode="custom", width=0, height=512, steps=12, seed=0)
             allocate.assert_not_called()
 
+    def test_ideogram_size_boxes_offer_multiples_of_16(self):
+        for cls in (ideogram.TelaIdeogramImage, v2.TelaIdeogramImageV2):
+            fields = {item.id: item for item in cls.define_schema().inputs}
+            for name in ("width", "height"):
+                self.assertEqual([fields[name][key] % 16 for key in ("min", "step", "default")], [0, 0, 0])
+                self.assertLessEqual(fields[name]["min"], 1)  # "Match first picture" ignores the size, saved prompts can hold 1.
+
     def test_family_round_trip_and_windows_spec(self):
         opts = {"family": "RelayVSR", "interval": "15", "detail": 0, "batch": 0, "overlap": "0",
                 "color_fix": "off", "noise": 0, "tile": "0", "tile_overlap": "0"}
