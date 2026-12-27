@@ -4,7 +4,7 @@
 
 [Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**Plugin version 0.28.2** · 2026-12-27
+**Plugin version 0.28.3** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,16 +33,20 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ## Release history
 
-### Changes in 0.28.2 · H3 video dubbing
+### Changes in 0.28.3 · Dense attention precision
+
+**Tela Tuning Settings → Attention Precision** now offers `f16` for dense attention. To use dense attention throughout an H3 render, also select `dense` in **Tela Runtime Settings → Attention**. Choosing `f16` alone leaves Spark and sparse attention precision unchanged. [#83](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/83)
 
 Update the plugin and restart ComfyUI. Existing workflows keep their settings and connections. Tela v0.6.1 remains the recommended runtime.
+
+<details>
+<summary>Earlier releases · 0.28.2 through 0.18.0</summary>
+
+### Changes in 0.28.2 · H3 video dubbing
 
 **[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** replaces the soundtrack of an existing clip. Connect **Tela H3 Models** and a `VIDEO`, then describe the sounds you want. One render returns both the video with its new soundtrack and a separate `AUDIO` output. Requires Tela v0.5.22 or newer. [Timing and format limits](#more-models-and-standalone-upscaling)
 
 Thanks to [@chobitsnerv](https://github.com/chobitsnerv) for [PR #82](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/82).
-
-<details>
-<summary>Earlier releases · 0.28.1 through 0.18.0</summary>
 
 ### Changes in 0.28.1 · H3 memory, RefVSR and audio continuation
 
@@ -785,7 +789,7 @@ Every render node with an `options` input passes them on. If a model does not ta
 | **QKV Chunk** | `--qkv-chunk auto\|off\|N` | Splits the attention projection into chunks. Custom takes a multiple of 64 rows. Smaller chunks lower the VRAM peak on long clips. |
 | **Spark Tuning** | `--spark-topk`, `--spark-warmup`, `--spark-min-rows` | For Attention `spark`. Custom sends all three values and starts at Tela's defaults of 0.2, 0.2 and 12288. |
 | **Block Reuse** | `--reuse on\|off`, `--reuse-blocks`, `--reuse-anchor`, `--reuse-schedule` | Reuses the KV of reference pictures, the guide video and reference audio across steps, so it changes nothing without them. First and Last Frame do not count. Blocks `0` keeps Tela's 60% of the DiT blocks. Tela skips the reuse in windowed renders and with Spectral or LiteCa. |
-| **Attention Precision** | `--quant attn=fp8\|int8\|fp4` | Tela picks `fp8` or `int8` for the GPU. `fp4` needs a Blackwell GPU and Tela v0.5.1 or newer. |
+| **Attention Precision** | `--quant attn=fp8\|int8\|fp4` or `--quant attn-dense=f16` | Tela defaults to `fp8` or `int8` for your GPU. `fp4` requires Blackwell and Tela v0.5.1 or newer. `f16` affects only dense attention (INT8 Q·K, FP16 P·V with FP32 accumulation). |
 | **Video Decoder Precision** | `--quant vae-video-dec=int8\|int8:bf16\|int4\|fp16` | For the selected Video VAE. `int8`, `int8:bf16` and `int4` need the INT8 file, `fp16` the FP16 file. `int4` trades decode quality for VRAM and needs an RTX 30 or 40 GPU. Needs Tela v0.5.8 or newer, `fp16` v0.5.22. |
 | **Text Encoder Precision** | `--quant text=auto\|int8\|int4\|w4a8\|w4a16\|nvfp4\|nvfp4a8\|bf16` | Tela reads the precision from the selected file. Set it only to force a path. `w4a16` needs Tela v0.5.22 or newer, all others except `int8` and `int4` v0.5.1. |
 | **Reference Tokens** | `--ref-tokens full\|codec\|pcrg` | With a guide video, prunes reference tokens: `codec` those of the video and the reference pictures, `pcrg` those of the video only. `codec` needs the CodecOPSD LoRA with Apply Mode `ref`. `pcrg` needs no LoRA. It also turns on the reuse for all blocks, in place of Step Cache `tea` or `taylor`, unless a reuse is already set or Step Cache is `liteca`. Tela rejects both in windowed renders. |

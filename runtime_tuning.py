@@ -20,7 +20,7 @@ REUSE_MODES = ("default", "on", "off")
 REUSE_SCHEDULES = ("default", "adaptive", "flat")
 H3_BLOCK_COUNT = 50
 REUSE_MAX_ANCHOR = 63
-ATTENTION_PRECISIONS = ("default", "fp8", "int8", "fp4")
+ATTENTION_PRECISIONS = ("default", "fp8", "int8", "fp4", "f16")
 DECODER_PRECISIONS = ("default", "int8", "int8:bf16", "int4", "fp16")
 TEXT_QUANTS = ("default", "auto", "int8", "int4", "w4a8", "w4a16", "nvfp4", "nvfp4a8", "bf16")
 REF_TOKEN_MODES = ("default", "full", "codec", "pcrg")
@@ -143,8 +143,9 @@ def tuning_options(*, cuda_graph="default", qkv_chunk="default", spark_tuning=No
             options["reuse-schedule"] = reuse["schedule"]
     if decoder_precision != "default":
         gate_decoder_precision()
+    attention_part = "attn-dense" if attention_precision == "f16" else "attn"
     quant = [f"{part}={value}" for part, value in
-             (("attn", attention_precision), ("vae-video-dec", decoder_precision), ("text", text_quant))
+             ((attention_part, attention_precision), ("vae-video-dec", decoder_precision), ("text", text_quant))
              if value != "default"]
     if quant:
         options["quant"] = quant

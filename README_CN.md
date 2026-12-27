@@ -4,7 +4,7 @@
 
 [Tela 官方项目](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**插件版本 0.28.2** · 2026-12-27
+**插件版本 0.28.3** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,16 +33,20 @@
 
 ## 更新历史
 
-### 0.28.2 更新 · H3 视频配音
+### 0.28.3 更新 · Dense 注意力精度
+
+**Tela Tuning Settings → Attention Precision** 新增 `f16`。如果希望 H3 全程使用 Dense 注意力，请同时将 **Tela Runtime Settings → Attention** 设为 `dense`。单独选择 `f16` 不会关闭 Spark，也不会改变稀疏注意力精度。[#83](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/83)
 
 更新插件后重启 ComfyUI 即可。已有工作流保留原来的设置和接线。推荐运行时仍为 Tela v0.6.1。
+
+<details>
+<summary>历史更新记录 · 0.28.2 至 0.18.0</summary>
+
+### 0.28.2 更新 · H3 视频配音
 
 **[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** 为已有视频替换音轨。接入 **Tela H3 Models** 和 `VIDEO`，用提示词描述希望听到的声音。一次运行即可得到配音后的视频和独立的 `AUDIO` 音轨。需要 Tela v0.5.22 或更高版本。[时长与格式限制](#更多模型与独立超分)
 
 感谢 [@chobitsnerv](https://github.com/chobitsnerv) 提交 [PR #82](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/82)。
-
-<details>
-<summary>历史更新记录 · 0.28.1 至 0.18.0</summary>
 
 ### 0.28.1 更新 · H3 显存回收、RefVSR 与音频续接修复
 
@@ -784,7 +788,7 @@ ComfyUI 的「卸载所有模型和缓存」也会释放 Tela，当前工作流�
 | **QKV Chunk** | `--qkv-chunk auto\|off\|N` | 将注意力投影分块计算。Custom 填 64 的倍数。分块越小，长视频的显存峰值越低。 |
 | **Spark Tuning** | `--spark-topk`、`--spark-warmup`、`--spark-min-rows` | 用于 Attention `spark`。Custom 同时传递三个值，初始为 Tela 的默认值 0.2、0.2 和 12288。 |
 | **Block Reuse** | `--reuse on\|off`、`--reuse-blocks`、`--reuse-anchor`、`--reuse-schedule` | 跨步复用参考图、引导视频和参考音频的 KV，没有这些素材时不起作用。首帧和尾帧不算。Blocks 填 `0` 时沿用 Tela 的 60% DiT block。分窗渲染，或使用 Spectral、LiteCa 时，Tela 会跳过复用。 |
-| **Attention Precision** | `--quant attn=fp8\|int8\|fp4` | Tela 会按显卡选择 `fp8` 或 `int8`。`fp4` 需要 Blackwell 显卡和 Tela v0.5.1 或更新版本。 |
+| **Attention Precision** | `--quant attn=fp8\|int8\|fp4` 或 `--quant attn-dense=f16` | Tela 默认按显卡选择 `fp8` 或 `int8`。`fp4` 需要 Blackwell 显卡和 Tela v0.5.1 或更新版本。`f16` 仅影响 Dense 注意力，Q·K 使用 INT8，P·V 使用 FP16 输入、FP32 累加。 |
 | **Video Decoder Precision** | `--quant vae-video-dec=int8\|int8:bf16\|int4\|fp16` | 作用于所选视频 VAE。`int8`、`int8:bf16` 和 `int4` 需要 INT8 文件，`fp16` 需要 FP16 文件。`int4` 以解码质量换显存，需要 RTX 30 或 40 系显卡。需要 Tela v0.5.8 或更新版本，`fp16` 需要 v0.5.22。 |
 | **Text Encoder Precision** | `--quant text=auto\|int8\|int4\|w4a8\|w4a16\|nvfp4\|nvfp4a8\|bf16` | Tela 会从所选文件读取精度，只在需要强制某条路径时设置。`w4a16` 需要 Tela v0.5.22 或更新版本，除 `int8` 和 `int4` 外的其他取值需要 v0.5.1。 |
 | **Reference Tokens** | `--ref-tokens full\|codec\|pcrg` | 接入引导视频时剪枝参考 token：`codec` 作用于引导视频和参考图，`pcrg` 只作用于引导视频。`codec` 需要 Apply Mode 为 `ref` 的 CodecOPSD LoRA，`pcrg` 无需 LoRA，还会对全部 block 开启复用，并取代 Step Cache 的 `tea` 或 `taylor`；已设置复用或使用 LiteCa 时除外。分窗渲染时 Tela 会拒绝这两种模式。 |

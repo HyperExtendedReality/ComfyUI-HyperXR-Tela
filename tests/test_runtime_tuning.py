@@ -66,7 +66,7 @@ class TuningSettingsNodeTest(unittest.TestCase):
         codec, pcrg = by_id["ref_tokens"]["options"][2:]
         self.assertEqual([i["id"] for i in codec["inputs"]], ["codec_drop"])
         self.assertEqual([(i["id"], i["default"]) for i in pcrg["inputs"]], [("pcrg_drop", 0.7), ("pcrg_sigma", 0.4)])
-        self.assertEqual(by_id["attention_precision"]["options"], ["default", "fp8", "int8", "fp4"])
+        self.assertEqual(by_id["attention_precision"]["options"], ["default", "fp8", "int8", "fp4", "f16"])
         self.assertEqual(by_id["decoder_precision"]["options"], ["default", "int8", "int8:bf16", "int4", "fp16"])
         self.assertEqual(by_id["text_quant"]["options"],
                          ["default", "auto", "int8", "int4", "w4a8", "w4a16", "nvfp4", "nvfp4a8", "bf16"])
@@ -277,6 +277,19 @@ class TuningInSamplersTest(unittest.TestCase):
 
 
 class TuningInWorkerAndReplayTest(unittest.TestCase):
+    def test_f16_only_overrides_dense_attention(self):
+        settings = tuning_node.TelaTuningSettings.execute(attention_precision="f16", text_quant="int8").args[0]
+        job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",
+                   tokenizer="tok", vram_budget="auto", sampler="euler", knots="1,0", loras=[],
+                   host_options=tuning.tuning_options(**settings))
+        options = latent_worker.generation_options(job, 5)
+        self.assertEqual([item for item in options if item.startswith("quant=")],
+                         ["quant=attn-dense=f16", "quant=text=int8"])
+        for mode, spark in (("default", []), ("dense", ["--spark", "off"]), ("spark", ["--spark", "on"])):
+            with self.subTest(mode=mode):
+                self.assertEqual(media.runtime_args(dict(settings, attention_mode=mode), h3=True),
+                                 [*spark, "--quant", "attn-dense=f16", "--quant", "text=int8"])
+
     def test_the_worker_emits_the_decoder_precision_after_the_decoder_file(self):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="F:/video.safetensors", audio_vae="audio",
                    tokenizer="tok", vram_budget="auto", sampler="euler", knots="1,0", loras=[],
@@ -293,7 +306,7 @@ class TuningInWorkerAndReplayTest(unittest.TestCase):
 
     def test_replay_request_repeats_quant_on_the_cli_and_the_worker(self):
         video = torch.zeros((1, 24, 12, 2, 2))
-        host = {"cuda-graph": "on", "quant": ["attn=fp8", "text=int8"]}
+        host = tuning.tuning_options(cuda_graph="on", attention_precision="f16", text_quant="int8")
         with tempfile.TemporaryDirectory() as tmp:
             work = pathlib.Path(tmp) / "task"
             work.mkdir()
@@ -311,7 +324,8 @@ class TuningInWorkerAndReplayTest(unittest.TestCase):
                                             host_options=host)
             command = run.call_args.args[0]
             self.assertEqual(command[command.index("--cuda-graph") + 1], "on")
-            self.assertEqual([command[i + 1] for i, flag in enumerate(command) if flag == "--quant"], ["attn=fp8", "text=int8"])
+            self.assertEqual([command[i + 1] for i, flag in enumerate(command) if flag == "--quant"],
+                             ["attn-dense=f16", "text=int8"])
             # Native replay: the worker's replay.json carries the same repeated quant entries.
             captured = {}
 
@@ -334,7 +348,8 @@ class TuningInWorkerAndReplayTest(unittest.TestCase):
             run.assert_not_called()
             options = captured["config"]["options"]
             self.assertIn("cuda-graph=on", options)
-            self.assertEqual([option for option in options if option.startswith("quant=")], ["quant=attn=fp8", "quant=text=int8"])
+            self.assertEqual([option for option in options if option.startswith("quant=")],
+                             ["quant=attn-dense=f16", "quant=text=int8"])
             self.assertEqual(captured["config"]["library"], str(exe.with_name("h3.dll")))
 
 

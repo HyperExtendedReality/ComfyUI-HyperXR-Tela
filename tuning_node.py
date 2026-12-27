@@ -67,8 +67,10 @@ class TelaTuningSettings(io.ComfyNode):
                        "Cache liteca."),
             io.Combo.Input("attention_precision", display_name="Attention Precision", options=list(ATTENTION_PRECISIONS),
                            default="default", optional=True,
-                           tooltip="Tela's --quant attn=. Tela picks fp8 or int8 for the GPU by default. fp4 needs a "
-                                   "Blackwell GPU and Tela v0.5.1+."),
+                           tooltip="Tela defaults to fp8 or int8 for your GPU. fp4 requires Blackwell and Tela v0.5.1+. "
+                                   "f16 sets --quant attn-dense=f16 for dense attention only. It leaves Spark unchanged.\n"
+                                   "Tela 默认按显卡选择 fp8 或 int8。fp4 需要 Blackwell 显卡和 Tela v0.5.1 及以上版本。"
+                                   "f16 仅设置 Dense 注意力精度，不改变 Spark 设置。"),
             io.Combo.Input("decoder_precision", display_name="Video Decoder Precision", options=list(DECODER_PRECISIONS),
                            default="default", optional=True,
                            tooltip="Tela's --quant vae-video-dec= for the selected Video VAE (Tela v0.5.8+, fp16 "
