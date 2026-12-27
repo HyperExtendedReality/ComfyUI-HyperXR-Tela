@@ -447,6 +447,8 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 
 **Dub Video 配音**　Ref2VA 和 FL2VA 主模型都可以用。Tela 按 24 fps 观看视频，并缩短到 17 × n + 5 帧，所以结尾最多有 0.7 秒无声。`Megapixels` 只决定模型观看时的画面大小，成片保留原来的尺寸和帧率。MP4、MOV 和 WebM 沿用原容器，其他格式输出为 MKV。裁剪过的视频和由图片组成的视频还没有文件，ComfyUI 会先按 Save Video 的方式编码一次。带 90° 或 270° 旋转标记的手机视频会保留标记，但每分钟 1080p 视频暂时需要约 2–8 GB 空间。不保证口型同步。可变帧率的视频可能音画错位，请先转成固定帧率。
 
+**视频编码** · Dub Video 会将 **Tela Video Encoding Options** 中的编码器和预设传给 Tela。配音时 Tela 直接复制源视频流，因此这些设置不会改变画面。下游 **Save Video** 有自己的编码设置。
+
 **模型放置**　以下路径相对于 ComfyUI 的 models 目录。支持子目录和额外模型目录，名称不同可在下拉框中重新选择。
 
 - [Ideogram 4.6 dev](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy) 使用 `diffusion_models/Ideogram-4.6/ideogram_4.6_int8_convrot.safetensors`、`text_encoders/qwen3vl_8b_int8_convrot.safetensors` 和 `vae/Ideogram-4.6/flux2-vae.safetensors`。官方标注非商业许可。参考图按插口顺序传入，每个批次内再按帧序展开。LoRA 的 auto 省略应用模式，由 Tela 决定。编辑时 match first picture 忽略节点宽高。

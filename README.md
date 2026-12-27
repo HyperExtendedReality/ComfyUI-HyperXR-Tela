@@ -447,6 +447,8 @@ These examples default to **Tela v0.6.1**. Restart ComfyUI after upgrading the p
 
 **Dub Video**　Ref2VA and FL2VA checkpoints both work. Tela watches the clip at 24 fps, shortened to 17 × n + 5 frames, so up to 0.7 seconds at the end stay silent. `Megapixels` sets the size at which the model watches the clip. The picture in the result keeps its own size and frame rate. MP4, MOV and WebM keep their container, other formats become MKV. A clip that was trimmed, cropped or made from images has no file yet, so ComfyUI encodes it first, the way Save Video does. A phone clip with a 90° or 270° rotation tag keeps its tag, but temporarily needs about 2 to 8 GB per minute of 1080p. Speech is not guaranteed to match lip movements. If the frame rate of a clip varies, the sound can drift, so convert such a clip to a constant frame rate first.
 
+**Video encoding** · Dub Video forwards the codec and preset from **Tela Video Encoding Options**. Tela copies the source video stream during dubbing, so these settings do not change the picture. **Save Video** has its own encoding settings.
+
 **Where to put weights**　Paths below are relative to ComfyUI's models directory. Subfolders and extra model roots work. Select your own names in the dropdowns.
 
 - [Ideogram 4.6 dev](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy) uses `diffusion_models/Ideogram-4.6/ideogram_4.6_int8_convrot.safetensors`, `text_encoders/qwen3vl_8b_int8_convrot.safetensors` and `vae/Ideogram-4.6/flux2-vae.safetensors`. The publisher lists a non-commercial license. References follow socket order, then batch order. LoRA auto delegates the mode to Tela. Match first picture ignores the width and height fields.

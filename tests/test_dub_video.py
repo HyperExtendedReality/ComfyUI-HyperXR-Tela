@@ -119,14 +119,18 @@ class CommandTests(DubCase):
         with self.assertRaisesRegex(ValueError, "Set Frames to use Force Single Pass"):
             self.dub(ComfyVideo(self.clip), options={"force_single_pass": True})
 
-    def test_settings_without_effect_are_refused(self):
-        def encoding(codec):
-            return refvsr.TelaVideoEncodingOptions.execute(codec).args[0]
+    def test_video_encoding_options_are_forwarded_to_tela(self):
+        for codec, preset in (("auto", None), ("libx264", "fast"), ("h264_nvenc", "p4")):
+            with self.subTest(codec=codec):
+                settings = refvsr.TelaVideoEncodingOptions.execute({"codec": codec, "preset": preset}).args[0]
+                command = self.command(ComfyVideo(self.clip), options=settings)
+                self.assertEqual(command[command.index("--video-codec") + 1], codec)
+                if preset is None:
+                    self.assertNotIn("--video-preset", command)
+                else:
+                    self.assertEqual(command[command.index("--video-preset") + 1], preset)
 
-        self.dub(ComfyVideo(self.clip), options=encoding({"codec": "auto"}))
-        self.runs.clear()
-        with self.assertRaisesRegex(ValueError, "copies the picture"):
-            self.dub(ComfyVideo(self.clip), options=encoding({"codec": "libx264", "preset": "fast"}))
+    def test_runtime_without_dub_is_refused(self):
         with self.assertRaisesRegex(ValueError, r"Tela v0\.5\.22 or newer.*Update Tela"):
             self.dub(ComfyVideo(self.clip), features=())
         self.assertFalse(self.runs)

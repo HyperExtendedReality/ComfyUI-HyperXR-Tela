@@ -108,9 +108,6 @@ class TelaDubVideo(TelaRuntimeNode):
     def execute(cls, model, video, prompt, seed, steps=0, sampler=DEFAULT_SAMPLER, megapixels=0.5, frames=0,
                 reference_audio=None, options=None):
         settings = options or {}
-        if settings.get("video_codec") not in (None, "auto"):  # Tela ignores the encoder without a word.
-            raise ValueError("Tela Dub Video copies the picture instead of encoding it. "
-                             "Set the codec in Tela Video Encoding Options to auto, or disconnect that node.")
         if "dub" not in executable_features(find_executable()):
             raise ValueError(f"Tela Dub Video requires Tela v0.5.22 or newer. {UPGRADE_TELA_HINT}")
         checkpoint = weight_path("diffusion_models", model["checkpoint"])
