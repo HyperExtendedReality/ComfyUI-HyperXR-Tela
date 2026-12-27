@@ -9,7 +9,7 @@ from .cli_media import (
     keep_comfy_models, pictures_input, run_cli, runtime_args, upright_video_source, video_output, weight_input,
     weight_path, write_pictures, write_prompt,
 )
-from .nodes import TelaRuntimeNode
+from .nodes import TelaRuntimeNode, seed_input
 
 EDIT_KNOTS = "1.0,0.983607,0.96,0.923077,0.857143,0.705882,0.0"
 KEYFRAME_UNTIL = 0.9  # The value in Tela's preset viggle-remake.
@@ -102,7 +102,7 @@ class TelaViggleRemake(TelaRuntimeNode):
                 io.Int.Input("frames", default=0, min=0, max=1000000, display_name="Frames (0 = Default)",
                              tooltip="0 uses the whole source video at 24 fps, shortened to 17 × n + 5 frames. "
                                      "填 0 时使用整段源视频，按 24 fps 计，并缩短到 17 × n + 5 帧。"),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                seed_input(),
                 io.String.Input("pins", default="", tooltip="Picture order only, e.g. none,0. 按参考图片顺序指定帧号。"),
                 io.String.Input("knots", default="", tooltip="Override the task schedule with comma-separated sigmas.",
                                 advanced=True),

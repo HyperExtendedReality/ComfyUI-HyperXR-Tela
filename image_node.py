@@ -28,7 +28,7 @@ from .backend import (
 )
 from .latent_worker import option_items
 from .lora_modes import lora_arguments
-from .nodes import TelaLoRAStack, TelaRuntimeNode, ordered_reference_pictures, save_reference
+from .nodes import TelaLoRAStack, TelaRuntimeNode, ordered_reference_pictures, save_reference, seed_input
 from .sampler_node import SELECT_ENCODER, SELECT_VAE
 
 
@@ -224,8 +224,7 @@ class TelaImage(TelaRuntimeNode):
                 io.Int.Input("height", default=1024, min=32, max=8192, step=32, tooltip="Multiples of 32. 16 MP is 3552x4736."),
                 io.Int.Input("steps", default=0, min=0, max=100, display_name="Steps (0 = Auto)",
                              tooltip="0 lets Tela use the checkpoint's native schedule."),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF,
-                             control_after_generate=True),
+                seed_input(),
                 io.String.Input("sampler", default="euler",
                                tooltip="Any Tela sampler: lcm, euler, piflow, res_2s, euler_ancestral, res_multistep, dpmpp_2m, dpmpp_2m_sde, er_sde, dpmpp_3m_sde."),
                 io.String.Input("vram_budget", default="8gb",

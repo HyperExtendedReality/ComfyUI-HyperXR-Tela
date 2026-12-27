@@ -6,7 +6,7 @@ from .backend import allocate_comfy_task_directory, temporary_inputs
 from .cli_media import (keep_comfy_models, pictures_input, run_cli, runtime_args, weight_input, weight_path,
                         write_pictures, write_prompt)
 from .image_node import load_still
-from .nodes import TelaLoRAStack, TelaRuntimeNode, save_reference
+from .nodes import TelaLoRAStack, TelaRuntimeNode, save_reference, seed_input
 
 
 def canvas_args(work, canvas, mask, denoise, diff_diffusion, facefix, invert, grow, feather):
@@ -85,7 +85,7 @@ class TelaIdeogramImage(TelaRuntimeNode):
                 io.Int.Input("width", default=1024, min=0, max=16384, step=16),
                 io.Int.Input("height", default=1024, min=0, max=16384, step=16),
                 io.Int.Input("steps", default=0, min=0, max=1000, display_name="Steps (0 = Default)"),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                seed_input(),
                 io.String.Input("vram_budget", default="auto"),
                 io.Combo.Input("snapback", options=["default", "on", "off"],
                                tooltip="Background protection for same-size edits. 同尺寸编辑时保护原图背景。"),

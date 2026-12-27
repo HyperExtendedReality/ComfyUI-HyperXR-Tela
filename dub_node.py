@@ -10,7 +10,7 @@ from .cli_media import keep_comfy_models, run_cli, runtime_args, upright_clip, w
 from .h3_canvas import original_file
 from .latent_worker import UPGRADE_TELA_HINT
 from .lora_modes import lora_arguments
-from .nodes import TelaRuntimeNode, save_audio_reference
+from .nodes import TelaRuntimeNode, save_audio_reference, seed_input
 from .sampler_node import effective_vram_budget
 from .sampler_v2 import MORE_SAMPLERS, TelaModel, TelaOptions
 
@@ -76,7 +76,7 @@ class TelaDubVideo(TelaRuntimeNode):
                 io.String.Input("prompt", multiline=True,
                                 tooltip="Describe the sound: ambience, effects, music or speech. "
                                         "描述需要的声音：环境声、音效、音乐或人声。"),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                seed_input(),
                 io.Int.Input("steps", default=0, min=0, max=1000, display_name="Steps (0 = Default)",
                              tooltip="0 uses Tela's six Pika steps. Set 8 for an 8-step LoRA. "
                                      "填 0 时使用 Tela 的六步 Pika 时间表，8 步 LoRA 填 8。"),

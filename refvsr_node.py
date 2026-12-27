@@ -7,7 +7,7 @@ from .cli_media import (has_sound, keep_comfy_models, pictures_input, run_cli, r
                         video_output, weight_input, weight_path, write_pictures, write_prompt)
 from .latent_worker import latent_upscaler_argument, uses_refine_modifiers
 from .lora_modes import lora_arguments
-from .nodes import TelaRuntimeNode
+from .nodes import TelaRuntimeNode, seed_input
 from .sampler_node import effective_vram_budget
 from .sampler_v2 import (SAME_SAMPLER, TelaModel, TelaOptions, refine_sampler_input, refine_sampler_value,
                          set_stage2_warmup, settings_schema, stage2_warmup_inputs)
@@ -68,10 +68,11 @@ class TelaRefVSRVideo(TelaRuntimeNode):
     def define_schema(cls):
         return io.Schema(
             node_id="MieTelaRefVSRVideo", display_name="Tela RefVSR Video 🐑", category="Mie/Tela",
-            description="Upscale an existing video with Ref2VA, the TaoMate adapter and RefVSR Settings.",
+            description="Upscale an existing video with Ref2VA, the TaoMate adapter and RefVSR Settings. "
+                        "The result has 24 fps.",
             inputs=[TelaModel.Input("model"), TelaOptions.Input("options"), io.Video.Input("video"),
                     io.String.Input("prompt", multiline=True),
-                    io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                    seed_input(),
                     pictures_input()],
             outputs=[io.Video.Output("video")],
         )

@@ -4,7 +4,7 @@ from comfy_api.latest import io
 
 from .ideogram_node import TelaIdeogramImage
 from .image_node import TelaImage
-from .nodes import TelaRuntimeNode, plato_key_input
+from .nodes import TelaRuntimeNode, plato_key_input, seed_input
 from .sampler_node import effective_vram_budget
 from .sampler_v2 import TelaOptions, settings_schema
 from .refine_request import validate_sigmas
@@ -165,7 +165,7 @@ class TelaIdeogramCanvasV2(TelaIdeogramImageV2):
                 io.String.Input("prompt", multiline=True),
                 io.Float.Input("denoise", default=0.7, min=0.01, max=1.0, step=0.01),
                 io.Int.Input("steps", default=0, min=0, max=1000, display_name="Steps (0 = Default)"),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                seed_input(),
                 io.Combo.Input("diff_diffusion", options=["auto", "on", "off"]),
                 io.Boolean.Input("facefix", default=False, tooltip="Use Tela's masked face crop and blend."),
                 io.Boolean.Input("invert", default=False, display_name="Invert Mask"),

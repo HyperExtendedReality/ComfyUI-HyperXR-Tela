@@ -437,7 +437,9 @@ class TelaStepCacheSettings(io.ComfyNode):
             io.Combo.Input("step_cache", options=["liteca", "off", "reuse", "tea", "taylor", "reuse+tea", "reuse+taylor"],
                            tooltip="LiteCa requires Tela v0.5.24+ and targets deterministic H3 samplers "
                                    "such as Euler with 10+ steps. "
-                                   "Tela decides whether to skip steps. Disconnect to inherit the runtime default."),
+                                   "Tela decides whether to skip steps. Disconnect to inherit the runtime default. "
+                                   "LiteCa needs several GB more VRAM on long clips. If Tela then splits the clip into "
+                                   "windows, it turns LiteCa off; choose off or tea there."),
         ])
 
     @classmethod

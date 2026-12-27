@@ -59,6 +59,13 @@ def register_plato_keys():
         folder_paths.add_model_folder_path("plato_keys", str(root / "plato_keys"))
 
 
+def seed_input():
+    # Tela's command line replaces seed 0 with a random one, its library does not.
+    return io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True,
+                        tooltip="0 can give a new result each time. Use 1 or higher to repeat one. "
+                                "填 0 时每次结果可能不同，要重现结果请填 1 或更大的数。")
+
+
 def plato_key_input():
     return io.Combo.Input(
         "plato_key", display_name="Plato Key", optional=True, socketless=True,
@@ -283,8 +290,7 @@ class TelaRender(TelaRuntimeNode):
                 io.Int.Input("frames", default=124, min=5, max=14400, step=1,
                              tooltip="Use 17 × n + 5 frames, e.g. 73 or 124."),
                 io.Int.Input("steps", default=8, min=1, max=100),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF,
-                             control_after_generate=True),
+                seed_input(),
                 io.Combo.Input("lora", options=lora_names()),
                 lora_strength_input("lora_strength"),
                 io.Combo.Input("sampler", options=["euler", "lcm"]),
