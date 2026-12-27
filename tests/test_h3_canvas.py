@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 import torch
 from PIL import Image
 
@@ -12,6 +13,7 @@ from _comfy_stubs import load_plugin_module
 canvas = load_plugin_module("h3_canvas")
 v2 = load_plugin_module("sampler_v2")
 latent = load_plugin_module("latent_node")
+install = load_plugin_module("install")
 
 
 def make(n=5, **kwargs):
@@ -94,12 +96,49 @@ class CanvasTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "video.rgb"
             path.write_bytes(b"".join(bytes([i]) * (32 * 64 * 3) for i in range(22)))
-            images = latent.read_canvas_rgb(path, c)
+            images = latent.read_canvas_rgb(path, c, c.size)
             self.assertEqual(tuple(images.shape), (20, 32, 64, 3))
             self.assertEqual(round(float(images[-1, 0, 0, 0])*255), 19)
+            with self.assertRaisesRegex(RuntimeError, "Incomplete"):
+                latent.read_canvas_rgb(path, c, (128, 64, 22))
+            path.write_bytes(b"".join(bytes([i]) * (64 * 128 * 3) for i in range(22)))
+            self.assertEqual(tuple(latent.read_canvas_rgb(path, c, (128, 64, 22)).shape), (20, 64, 128, 3))
             path.write_bytes(b"short")
             with self.assertRaisesRegex(RuntimeError, "Incomplete"):
-                latent.read_canvas_rgb(path, c)
+                latent.read_canvas_rgb(path, c, c.size)
+
+    def test_native_upscale_needs_a_runtime_that_keeps_the_mask(self):
+        # v0.5.20 would drop the mask in the second pass and return a picture that is redrawn everywhere.
+        c = make(mask=torch.ones(1, 32, 64))
+        upscale = dict(path="up", mode="denoise", scale=2., denoise=.3)
+        for version, source, error, message in (("0.5.20", c, ValueError, "v0.5.24"), ("0.5.24", c, FileNotFoundError, "H3 library"),
+                                                ("0.5.20", None, FileNotFoundError, "H3 library")):
+            with (self.subTest(version, canvas=source is not None), patch.object(latent, "find_executable", return_value=Path("tela.exe")),
+                  patch.object(latent, "executable_features", return_value=install.runtime_features(version, 5)),
+                  self.assertRaisesRegex(error, message)):
+                latent.generate_latent("h3", "prompt", c.size, 1, "auto", "euler", "1,0", (), (), None, None,
+                                       native_upscale=upscale, canvas=source)
+
+    def test_the_node_returns_the_size_of_the_second_pass(self):
+        c, upscale = make(mask=torch.ones(1, 32, 64)), dict(path="up", mode="denoise", scale=2., denoise=.3)
+
+        def worker(command, output, *_, **__):
+            np.savez(output, audio=np.zeros((9, 2), np.float32), audio_rate=32000, size=(128, 64, 5))
+            output.with_suffix(".rgb").write_bytes(bytes(128 * 64 * 3 * 5))
+
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "tela.exe"
+            tokenizer = Path(d) / "assets/qwen2-tokenizer/vocab.json"
+            tokenizer.parent.mkdir(parents=True)
+            tokenizer.write_text("{}")
+            with patch.multiple(latent, find_executable=lambda: exe, find_h3_library=lambda _: exe,
+                                executable_features=lambda _: install.runtime_features("0.5.24", 5),
+                                try_resident_task=lambda *_, **__: False, tela_subprocess_env=lambda *_, **__: None,
+                                prepare_vram_for_subprocess=lambda *_, **__: None, run_output_process=worker):
+                images = latent.generate_latent("h3", "prompt", c.size, 1, "auto", "euler", "1,0", (), (), None, None,
+                                                text_encoder="text", video_vae="video", audio_vae="audio",
+                                                native_upscale=upscale, canvas=c)[2]
+        self.assertEqual(tuple(images.shape), (5, 64, 128, 3))
 
     def test_v2_defaults_and_inputs(self):
         for sampler in (v2.TelaFL2VASamplerV2, v2.TelaRef2VASamplerV2):

@@ -44,7 +44,8 @@ class TelaLatentTest(unittest.TestCase):
             pcm.fill(0)
             self.assertEqual(output.with_suffix(".rgb").read_bytes(), expected_frames)
             with np.load(output) as data:
-                self.assertEqual(set(data.files), {"audio", "audio_rate"})
+                self.assertEqual(set(data.files), {"audio", "audio_rate", "size"})
+                self.assertEqual(data["size"].tolist(), [64, 32, 5])
                 np.testing.assert_array_equal(data["audio"], expected_pcm)
                 self.assertEqual(data["audio_rate"], 32000)
             for field in ("width", "height", "frame_count", "audio_samples", "audio_rate", "frames", "audio"):
@@ -53,6 +54,23 @@ class TelaLatentTest(unittest.TestCase):
                     setattr(result, field, None if field in ("frames", "audio") else 0)
                     with self.assertRaisesRegex(RuntimeError, "composited canvas|no audio"):
                         w.render(job, str(output), session)
+                    result = original
+            # A native upscale returns the size of its second pass, but never another number of frames.
+            small = {**job, "width": 32, "height": 16, "host_options": {"canvas": "in.mkv", "mask": "mask.png"}}
+            with self.assertRaisesRegex(RuntimeError, "composited canvas"):
+                w.render(small, str(output), session)
+            small["native_upscale"] = dict(path="up", mode="denoise", scale=2., denoise=.3)
+            with self.assertRaisesRegex(RuntimeError, "composited canvas"):  # RefVSR without a mask skips the edit.
+                w.render({**small, "host_options": {"canvas": "in.mkv"}}, str(output), session)
+            w.render(small, str(output), session)
+            with np.load(output) as data:
+                self.assertEqual(data["size"].tolist(), [64, 32, 5])
+            for field, value in (("width", 0), ("height", 0), ("frame_count", 0), ("frame_count", 4), ("frames", None)):
+                with self.subTest(upscaled=field, value=value):
+                    original = w.Outputs.from_buffer_copy(result)
+                    setattr(result, field, value)
+                    with self.assertRaisesRegex(RuntimeError, "composited canvas"):
+                        w.render(small, str(output), session)
                     result = original
             # With Audio Mode none Tela returns no sound. The node outputs silence as long as the video.
             result.audio, result.audio_samples, result.audio_rate = None, 0, 0

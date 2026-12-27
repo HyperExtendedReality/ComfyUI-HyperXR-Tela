@@ -509,7 +509,7 @@ V2 的选项始终可见。所选功能需要更新的运行时，执行采样�
 - [图片局部重绘](example_workflows/Tela%20H3%20Image%20Canvas%20V2.json) · 加载原图，在加载图像节点的遮罩编辑器中涂出要修改的区域，写出修改后的画面。选好 Image VAE 和 Video VAE。整图编辑时断开 MASK。
 - [视频局部重绘](example_workflows/Tela%20Ref2VA%20Video%20Canvas%20V2.json) · 载入恒定 24 fps 原片和同步灰度遮罩视频，也可以接一张 MASK。白色重绘，黑色保护。示例将原声直连到 Create Video。人脸移动时应提供逐帧跟随的遮罩。**FaceFix** 根据整段遮罩确定一个固定裁切框，在框内重绘后贴回原片。它本身不检测或跟踪人物。
 
-宽高都应为 32 的倍数。视频用 5 + 17n 帧，或选择 **Pad Last Frame & Trim**，重复最后一帧和遮罩，输出时裁回原长度。只在 Canvas 调整 **denoise**，采样器的 denoise 保持 1。尺寸取自画布。手机竖拍的视频，尺寸和遮罩都以竖直画面为准。使用 **empty latent** 和 **images** 输出。贴回后的完整画面没有对应的视频或音画 latent，不能直接用于二采。
+宽高都应为 32 的倍数。视频用 5 + 17n 帧，或选择 **Pad Last Frame & Trim**，重复最后一帧和遮罩，输出时裁回原长度。只在 Canvas 调整 **denoise**，采样器的 denoise 保持 1。尺寸取自画布。V2 视频采样器接带遮罩的画布时，也可以用 **Tela Native Upscale Settings**（需要 Tela v0.5.24 或更高版本），输出为放大后的尺寸。请选 `denoise` 模式，`M+N` 要求 Canvas 的 denoise 为 1。它不能与 **FaceFix** 同时使用。手机竖拍的视频，尺寸和遮罩都以竖直画面为准。使用 **empty latent** 和 **images** 输出。贴回后的完整画面没有对应的视频或音画 latent，不能直接用于二采。
 
 不接 Canvas 时，V2 视频采样器可以在 samples 留空时直接设置宽、高、帧数。接入 latent 后以其尺寸为准。选择 **input latent** 仍须连接 samples。
 

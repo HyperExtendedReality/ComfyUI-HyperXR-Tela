@@ -1170,13 +1170,18 @@ def render(job, output, session=None):
             if job.get("pixel_canvas"):
                 # FaceFix returns a full composited frame and a *crop* latent. They do not share geometry.
                 size = (result.width, result.height, result.frame_count)
-                if not result.frames or size != (job["width"], job["height"], job["frames"]):
+                wanted = (job["width"], job["height"], job["frames"])
+                # With a mask Tela composites at the size of the second pass. Without one it can only be RefVSR, which
+                # upscales the source and skips the edit.
+                if job.get("native_upscale") and "mask" in (job.get("host_options") or {}) and min(size) > 0:
+                    wanted = (*size[:2], job["frames"])
+                if not result.frames or size != wanted:
                     raise RuntimeError(f"Tela did not return the requested composited canvas. Received {size}.")
                 if job.get("audio_mode") != "none" and (
                         not result.audio or result.audio_samples <= 0 or result.audio_rate <= 0):
                     raise RuntimeError("Tela returned no audio for the requested Canvas audio mode.")
                 sound, audio_rate = rendered_sound(result)
-                np.savez(output, audio=sound, audio_rate=audio_rate)
+                np.savez(output, audio=sound, audio_rate=audio_rate, size=size)
                 with Path(output).with_suffix(".rgb").open("wb") as rgb:
                     count = result.width * result.height * 3 * result.frame_count
                     np.ctypeslib.as_array(result.frames, shape=(count,)).tofile(rgb)
