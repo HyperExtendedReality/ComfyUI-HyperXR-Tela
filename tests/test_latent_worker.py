@@ -1,5 +1,6 @@
 from contextlib import ExitStack
 import json
+import locale
 import os
 import pathlib
 import sys
@@ -263,6 +264,17 @@ class TelaLatentTest(unittest.TestCase):
             self.assertTrue(np.array_equal(latent_worker.generated_audio_latent(lib, None, 65), buf))
         self.assertIsNone(latent_worker.generated_audio_latent(object(), None, 65))
 
+    @unittest.skipUnless(os.name == "nt", "Only Windows has code pages for paths")
+    def test_unified_library_switches_narrow_paths_to_utf8(self):
+        self.addCleanup(locale.setlocale, locale.LC_CTYPE, locale.setlocale(locale.LC_CTYPE))
+        # Tela's std::filesystem asks this function how to convert a path.
+        code_page = getattr(latent_worker.c.CDLL("ucrtbase"), "___lc_codepage_func")
+        for symbol, expected in (("h3_abi_version", 1252), ("tela_abi_version", 65001)):
+            with self.subTest(symbol=symbol), patch.object(latent_worker.c, "CDLL", return_value=Mock(spec=[symbol])):
+                locale.setlocale(locale.LC_CTYPE, "English_United States.1252")
+                latent_worker.load_engine_library("tela.dll")
+                self.assertEqual(code_page(), expected)
+
     def test_unified_paths_are_utf8_for_open_and_reset(self):
         session = latent_worker.EngineSession()
         lib = Mock()
@@ -300,6 +312,20 @@ class TelaLatentTest(unittest.TestCase):
             self.assertEqual(list(session.library.h3_set.call_args.args[1]),
                              [b"reset", b"checkpoint=a", *(flag.encode() for flag in flags)])
         session.library.h3_open.assert_called_once()
+
+    def test_one_shot_configures_the_engine_before_every_render(self):
+        # Tela may have dropped the DiT for the last decode, and only tela_set loads it again.
+        for mode, updates in (("on", 2), ("off", 0)):
+            with self.subTest(mode=mode):
+                session = latent_worker.EngineSession()
+                session.library = Mock()
+                session.library.h3_open.return_value = 123
+                session.library.h3_set.return_value = 0
+                for _ in range(3):
+                    self.assertEqual(session.configure(["checkpoint=a", f"one-shot={mode}"]), 123)
+                session.library.h3_open.assert_called_once()
+                self.assertEqual([list(call.args[1]) for call in session.library.h3_set.call_args_list],
+                                 [[b"reset", b"checkpoint=a", b"one-shot=on"]] * updates)
 
     def test_replay_reports_the_steps_of_its_request(self):
         worker = latent_worker

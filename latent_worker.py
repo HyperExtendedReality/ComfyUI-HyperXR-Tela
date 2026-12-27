@@ -1,10 +1,11 @@
 """Run Tela's H3 ABI in a separate process and transfer its native video latent or a rendered still."""
 
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from base64 import b64encode
 import ctypes as c
 from io import BytesIO
 import json
+import locale
 import math
 import os
 from pathlib import Path
@@ -28,6 +29,8 @@ PREVIEW_DEFAULTS = {"interval": 1.0, "size": 256, "frames": 1, "fps": 12, "decod
 TAEH3_NAME = "taeh3.safetensors"
 NATIVE_TAEH3 = "TAEH3 Native"
 UPGRADE_TELA_HINT = "Open Tela Check Runtime and click Update Tela to install an approved runtime."
+# With this option Tela may drop the DiT to make room for the decode. Only tela_set loads it again.
+ONE_SHOT = "one-shot=on"
 
 
 class Picture(c.Structure):
@@ -689,7 +692,15 @@ class _TelaSymbols:
 
 def load_engine_library(path):
     library = c.CDLL(str(path))
-    return library if hasattr(library, "h3_abi_version") else _TelaSymbols(library)
+    if hasattr(library, "h3_abi_version"):
+        return library
+    if os.name == "nt":
+        # Unified Tela expects UTF-8 in narrow paths. tela.exe asks Windows for it in its manifest, python.exe does not.
+        # Without a language, it would use the system's. C++ libraries such as NumPy's cannot restore names like
+        # "Turkish_Türkiye.utf8" and leave the "C" locale behind.
+        with suppress(locale.Error):
+            locale.setlocale(locale.LC_CTYPE, "en_US.UTF-8")
+    return _TelaSymbols(library)
 
 
 def library_abi(library):
@@ -891,7 +902,7 @@ class EngineSession:
             if not self.engine:
                 raise RuntimeError(native_error(self.library.h3_error(None)))
             print(f"tela_worker engine=open pid={os.getpid()}", file=sys.stderr, flush=True)
-        elif options != self.options:
+        elif options != self.options or ONE_SHOT in options:
             update = self.library.h3_set
             update.argtypes = [c.c_void_p, c.POINTER(c.c_char_p), c.c_int]
             update.restype = c.c_int
