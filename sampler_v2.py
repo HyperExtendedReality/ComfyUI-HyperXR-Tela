@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from comfy_api.latest import io
 from .h3_canvas import CanvasInput, empty_samples, geometry
 
-from .latent_worker import NATIVE_TAEH3, PREVIEW_DEFAULTS, REBLOCK_REUSE_MODES, SAME_SIZE_REFINE, TAEH3_NAME
+from .latent_worker import PREVIEW_DECODERS, PREVIEW_DEFAULTS, PREVIEW_TOOLTIP, REBLOCK_REUSE_MODES, SAME_SIZE_REFINE
 from .backend import AUDIO_MODES, MAX_REFERENCE_IMAGES
 from .nodes import TelaLoRAStack, TelaRuntimeNode, plato_key_input, ref2va_inputs
 from .refine_request import AUDIO_SHIFT, H3_FPS, matches_audio_grid, split_latents, video_geometry
@@ -498,8 +498,8 @@ class TelaPreviewSettings(io.ComfyNode):
             io.Int.Input("preview_size", display_name="Long Edge", default=PREVIEW_DEFAULTS["size"], min=64, max=1024, step=8),
             io.Int.Input("preview_frames", display_name="Frames", default=PREVIEW_DEFAULTS["frames"], min=1, max=16),
             io.Int.Input("preview_fps", display_name="Playback FPS", default=PREVIEW_DEFAULTS["fps"], min=1, max=30),
-            io.Combo.Input("preview_decoder", display_name="Decoder", options=[PREVIEW_DEFAULTS["decoder"], TAEH3_NAME, NATIVE_TAEH3],
-                           default=PREVIEW_DEFAULTS["decoder"]),
+            io.Combo.Input("preview_decoder", display_name="Decoder", options=PREVIEW_DECODERS,
+                           default=PREVIEW_DEFAULTS["decoder"], tooltip=PREVIEW_TOOLTIP),
         ])
 
     @classmethod

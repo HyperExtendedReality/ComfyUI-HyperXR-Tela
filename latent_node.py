@@ -21,7 +21,7 @@ from .backend import (
 )
 from .install import runtime_features
 from .latent_worker import (
-    NATIVE_TAEH3, PIKA_KNOTS, PREVIEW_DEFAULTS, TAEH3_NAME, UPGRADE_TELA_HINT, uses_refine_modifiers,
+    NATIVE_TAEH3, NATIVE_TAEH3_AUTO, PIKA_KNOTS, PREVIEW_DEFAULTS, TAEH3_NAME, UPGRADE_TELA_HINT, uses_refine_modifiers,
 )
 from .lora_modes import lora_arguments
 from .nodes import (
@@ -165,7 +165,7 @@ def prepare_live_preview(executable, preview_file, preview_settings):
     preview = None
     preview_media = None
     settings = {**PREVIEW_DEFAULTS, **(preview_settings or {})}
-    if preview_file is not None and settings["decoder"] == NATIVE_TAEH3:
+    if preview_file is not None and settings["decoder"] in (NATIVE_TAEH3, NATIVE_TAEH3_AUTO):
         stat = executable.stat()
         identity = manual_runtime_identity(executable, stat.st_mtime_ns, stat.st_size)
         if "native_preview" not in runtime_features(*identity):

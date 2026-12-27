@@ -70,11 +70,12 @@ class TelaTuningSettings(io.ComfyNode):
             io.Combo.Input("attention_precision", display_name="Attention Precision", options=list(ATTENTION_PRECISIONS),
                            default="default", optional=True,
                            tooltip="Tela defaults to fp8 or int8 for your GPU. fp4 requires Blackwell and Tela v0.5.1+. "
-                                   "On an RTX 5080 it sampled about 12% faster than fp8, with a different and slightly softer "
-                                   "picture. "
+                                   "In one contributor's RTX 5080 test (Tela v0.6.1, 960×544, 124 frames), fp4 sampled "
+                                   "about 12% faster than fp8 and looked slightly softer. Results vary. "
                                    "f16 sets --quant attn-dense=f16 for dense attention only. It leaves Spark unchanged.\n"
                                    "Tela 默认按显卡选择 fp8 或 int8。fp4 需要 Blackwell 显卡和 Tela v0.5.1 及以上版本。"
-                                   "在 RTX 5080 上，fp4 的采样比 fp8 快约 12%，画面不同，略微偏软。"
+                                   "贡献者在 RTX 5080 上测试（Tela v0.6.1、960×544、124 帧）时，fp4 比 fp8 采样快约 12%，"
+                                   "画面略微偏软。实际表现因配置而异。"
                                    "f16 仅设置 Dense 注意力精度，不改变 Spark 设置。"),
             io.Combo.Input("decoder_precision", display_name="Video Decoder Precision", options=list(DECODER_PRECISIONS),
                            default="default", optional=True,

@@ -28,7 +28,7 @@ from .persona_pack import named_pack
 from .refine_node import refine_latent
 from .residency import AUTOMATIC, POLICIES, normalize_residency
 from .runtime_tuning import reference_token_options, tuning_options
-from .latent_worker import NATIVE_TAEH3, PREVIEW_DEFAULTS, TAEH3_NAME, UPGRADE_TELA_HINT, option_items
+from .latent_worker import PREVIEW_DECODERS, PREVIEW_DEFAULTS, PREVIEW_TOOLTIP, UPGRADE_TELA_HINT, option_items
 from .refine_request import (
     AUDIO_SHIFT, align_audio_latent, fit_audio_to_frames, sampling_profile, silent_audio,
     matches_audio_grid, require_h3, split_latents, temporal_noise_mask, video_geometry,
@@ -412,8 +412,7 @@ def sampler_schema(node_id, display_name, model_type=None):
             io.Int.Input("preview_fps", display_name="Preview Playback FPS",
                          default=PREVIEW_DEFAULTS["fps"], min=1, max=30, **preview_widget),
             io.Combo.Input("preview_decoder", display_name="Preview Decoder",
-                           options=[PREVIEW_DEFAULTS["decoder"], TAEH3_NAME, NATIVE_TAEH3], default=PREVIEW_DEFAULTS["decoder"],
-                           tooltip="TAEH3 uses a CPU Tiny VAE from models/vae_approx to decode a short preview.",
+                           options=PREVIEW_DECODERS, default=PREVIEW_DEFAULTS["decoder"], tooltip=PREVIEW_TOOLTIP,
                            **preview_widget),
         ))
         if model_type == "Ref2VA":

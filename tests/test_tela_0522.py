@@ -162,7 +162,7 @@ class RuntimeContracts(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertFalse(output.getvalue())
 
-    def test_native_preview_uses_the_latent_when_tela_decodes_no_picture(self):
+    def test_native_preview_fallback_is_opt_in(self):
         latent = np.zeros((24, 5, 2, 4), dtype=np.float32)
         rgb = np.zeros((32, 64, 3), dtype=np.uint8)
         event = worker.ProgressEvent(video_t=5, video_h=2, video_w=4, denoised=latent.ctypes.data_as(worker.PCM))
@@ -170,7 +170,12 @@ class RuntimeContracts(unittest.TestCase):
             path = Path(folder) / "preview.json"
             settings = dict(path=str(path), native_path="taeh3", frames=1, size=64, interval=0,
                             factors=np.zeros((24, 3)), bias=[1, -1, -1])
-            view = worker.LivePreview(settings, path)
+            for legacy in (settings, dict(settings, decoder=worker.NATIVE_TAEH3)):
+                strict = worker.LivePreview(legacy, path)
+                strict.submit(event, (1, 5))
+                self.assertFalse(path.exists())
+                self.assertFalse(strict.warned)
+            view = worker.LivePreview(dict(settings, decoder=worker.NATIVE_TAEH3_AUTO), path)
 
             def shown():
                 view.submit(event, (2, 5))

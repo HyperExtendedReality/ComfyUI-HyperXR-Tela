@@ -28,6 +28,14 @@ PROGRESS_BAND_UNITS = 1000
 PREVIEW_DEFAULTS = {"interval": 1.0, "size": 256, "frames": 1, "fps": 12, "decoder": "Latent2RGB"}
 TAEH3_NAME = "taeh3.safetensors"
 NATIVE_TAEH3 = "TAEH3 Native"
+NATIVE_TAEH3_AUTO = "TAEH3 Native (Auto Fallback)"
+PREVIEW_DECODERS = [PREVIEW_DEFAULTS["decoder"], TAEH3_NAME, NATIVE_TAEH3, NATIVE_TAEH3_AUTO]
+PREVIEW_TOOLTIP = (
+    "TAEH3 uses a CPU Tiny VAE. Native uses Tela. Only Auto Fallback substitutes Latent2RGB "
+    "when Tela sends a latent without a preview frame. Both native modes need TAEH3 weights.\n"
+    "TAEH3 使用 CPU 解码。两种 Native 模式都需要 TAEH3 权重。仅 Auto Fallback 会在 Tela "
+    "只返回潜空间、未返回预览图时改用 Latent2RGB。"
+)
 UPGRADE_TELA_HINT = "Open Tela Check Runtime and click Update Tela to install an approved runtime."
 # With this option Tela may drop the DiT to make room for the decode. Only tela_set loads it again.
 ONE_SHOT = "one-shot=on"
@@ -269,6 +277,7 @@ class LivePreview:
         self.fps = settings.get("fps", PREVIEW_DEFAULTS["fps"])
         self.tiny_vae = settings.get("tiny_vae", False)
         self.native = bool(settings.get("native_path"))
+        self.auto_fallback = self.native and settings.get("decoder") == NATIVE_TAEH3_AUTO
         self.engine = engine
         self.reader = preview_reader(library) if self.native and self.frames > 1 else None
         self.next_frame = 0
@@ -280,8 +289,7 @@ class LivePreview:
     def submit(self, event, progress):
         import numpy as np
         now = monotonic()
-        # Tela sends only the latent when its TAEH3 decoder does not fit into VRAM.
-        fallback = self.native and event.denoised and not event.decoded_rgb
+        fallback = self.auto_fallback and event.denoised and not event.decoded_rgb
         native = self.native and not fallback
         if now < self.next_frame or (event.is_device and self.gpu_failed and not native):
             return
@@ -321,7 +329,7 @@ class LivePreview:
                     self.warn(error)
             self.publish(packet, "GPU" if event.is_device else "CPU")
             if fallback:
-                self.warn("Tela returned no TAEH3 Native picture, usually because VRAM is short. Using Latent2RGB instead.")
+                self.warn("Tela returned a latent without a native preview frame. Using Latent2RGB instead.")
         except (OSError, ValueError) as error:
             self.warn(error)
 
@@ -1067,6 +1075,17 @@ def rendered_sound(result):
     return np.zeros((round(result.frame_count * 32000 / 24), 2), dtype=np.float32), 32000
 
 
+def expected_canvas_size(job):
+    width, height = job["width"], job["height"]
+    upscale = job.get("native_upscale")
+    if upscale and upscale["mode"] != SAME_SIZE_REFINE and "mask" in (job.get("host_options") or {}):
+        # Match latent_upscaler_argument's :g wire value, Tela's float scale and
+        # resolve_upscale_target_size's nearbyint (ties to even) on each axis.
+        scale = c.c_float(float(f"{upscale['scale']:g}")).value
+        width, height = (max(32, round(dim * scale / 32) * 32) for dim in (width, height))
+    return width, height, job["frames"]
+
+
 def render(job, output, session=None):
     import numpy as np
     from PIL import Image
@@ -1175,13 +1194,9 @@ def render(job, output, session=None):
             if job.get("pixel_canvas"):
                 # FaceFix returns a full composited frame and a *crop* latent. They do not share geometry.
                 size = (result.width, result.height, result.frame_count)
-                wanted = (job["width"], job["height"], job["frames"])
-                # With a mask Tela composites at the size of the second pass. Without one it can only be RefVSR, which
-                # upscales the source and skips the edit.
-                if job.get("native_upscale") and "mask" in (job.get("host_options") or {}) and min(size) > 0:
-                    wanted = (*size[:2], job["frames"])
+                wanted = expected_canvas_size(job)
                 if not result.frames or size != wanted:
-                    raise RuntimeError(f"Tela did not return the requested composited canvas. Received {size}.")
+                    raise RuntimeError(f"Tela did not return the requested composited canvas. Expected {wanted}, received {size}.")
                 if job.get("audio_mode") != "none" and (
                         not result.audio or result.audio_samples <= 0 or result.audio_rate <= 0):
                     raise RuntimeError("Tela returned no audio for the requested Canvas audio mode.")
