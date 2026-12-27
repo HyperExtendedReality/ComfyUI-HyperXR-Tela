@@ -43,6 +43,14 @@ def advanced_sampling_inputs(lazy=False):
     ]
 
 
+def _valid_pcm(track):
+    if not isinstance(track, dict):
+        return False
+    wave, rate = track.get("waveform"), track.get("sample_rate")
+    return (type(rate) is int and rate > 0 and isinstance(wave, torch.Tensor) and wave.ndim == 3
+            and wave.is_floating_point() and wave.shape[0] == 1 and wave.shape[1] in (1, 2) and wave.shape[2] > 0)
+
+
 def _preflight(samples, start_from, previous, history_frames, continuation_model, original_audio, references):
     video, audio = split_latents(samples)
     width, height, frames = video_geometry(video)
@@ -58,11 +66,7 @@ def _preflight(samples, start_from, previous, history_frames, continuation_model
     if original_audio is not None:
         if initial or not matches_audio_grid(audio, frames):
             raise ValueError("original_audio requires an input AV latent with matching audio steps.")
-        wave = original_audio.get("waveform") if isinstance(original_audio, dict) else None
-        rate = original_audio.get("sample_rate") if isinstance(original_audio, dict) else None
-        if (type(rate) is not int or rate <= 0 or not isinstance(wave, torch.Tensor) or wave.ndim != 3
-                or not wave.is_floating_point() or wave.shape[0] != 1 or wave.shape[1] not in (1, 2)
-                or not wave.shape[2]):
+        if not _valid_pcm(original_audio):
             raise ValueError("original_audio requires one mono or stereo AUDIO waveform and a sample rate.")
     if previous is not None:
         if samples.get("noise_mask") is not None:
@@ -88,18 +92,31 @@ def previous_sound(previous):
     return sound
 
 
+def _matching_pcm(previous, sound, history_frames):
+    # Editing nodes can copy either field without the other. A waveform alone cannot prove
+    # that its tail still matches the current latent, even when the lengths agree.
+    track = previous.get("_mie_tela_pcm")
+    snapshot = previous.get("_mie_tela_pcm_latent")
+    if not _valid_pcm(track) or not isinstance(snapshot, torch.Tensor) or snapshot.ndim != sound.ndim:
+        return None
+    wave, rate = track["waveform"], track["sample_rate"]
+    if wave.shape[-1] < round(history_frames * rate / H3_FPS):
+        return None
+    length = wave.shape[-1] * H3_AUDIO_LATENT_HZ / rate
+    if abs(length - snapshot.shape[-1]) > 1:
+        return None
+    steps = h3_audio_steps(history_frames)
+    saved, current = snapshot[..., -steps:], sound[..., -steps:]
+    if saved.shape == current.shape and torch.allclose(saved, current.to(saved), atol=1e-4):
+        return track
+    return None
+
+
 def history_pcm(previous, sound, history_frames, audio_vae):
-    # A direct AV link carries the original PCM. An archived AV pair may have only tensors.
-    track, own = previous.get("_mie_tela_pcm"), previous.get("_mie_tela_pcm_latent")
-    if own is not None:
-        # Nodes that cut, join or replace a stream copy the PCM along. It fits only while it is as long as its own latent
-        # and the clip still ends with that latent.
-        steps = h3_audio_steps(history_frames)
-        length = track["waveform"].shape[-1] * H3_AUDIO_LATENT_HZ / track["sample_rate"]
-        own_end, end = own[..., -steps:], sound[..., -steps:].to(own)
-        if abs(length - own.shape[-1]) > 1 or own_end.shape != end.shape or not torch.allclose(own_end, end, atol=1e-4):
-            track = None
+    track = _matching_pcm(previous, sound, history_frames)
     if track is None:
+        if previous.get("_mie_tela_pcm") is not None:
+            logger.info("Tela segment: could not verify cached PCM against the audio history. Decoding current latent.")
         # ComfyUI's audio helper would turn loud clips down. Keep the decoder's gain, which matches Tela's PCM.
         decoder = load_vae(audio_vae, AUDIO_VAE)
         rate = getattr(decoder, "audio_sample_rate_output", getattr(decoder, "audio_sample_rate", 32000))
@@ -289,7 +306,9 @@ def sample_segment(model, mode, prompt, samples, start_from, sampler, steps, den
         video, av = _anchor_tail(video, av, reference, history, anchor_strength)
     logger.info("Tela segment V1 | %s | %s | seed %s | frames %s | history %s | render_calls %s",
                 mode, start_from, seed, frames, history_frames, calls)
-    return video, audio, {**av, "_mie_tela_pcm": audio, "_mie_tela_pcm_latent": split_latents(av)[1]}, calls
+    # Keep an independent snapshot so in-place edits cannot also change the comparison target.
+    snapshot = split_latents(av)[1].detach().clone()
+    return video, audio, {**av, "_mie_tela_pcm": audio, "_mie_tela_pcm_latent": snapshot}, calls
 
 
 class TelaContinuationSettings(io.ComfyNode):
