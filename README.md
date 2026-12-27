@@ -4,7 +4,7 @@
 
 [Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**Plugin version 0.28.1** · 2026-12-27
+**Plugin version 0.28.2** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,7 +33,9 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ## Release history
 
-### Unreleased
+### Changes in 0.28.2 · H3 video dubbing
+
+Update the plugin and restart ComfyUI. Existing workflows keep their settings and connections. Tela v0.6.1 remains the recommended runtime.
 
 **[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** replaces the soundtrack of an existing clip. Connect **Tela H3 Models** and a `VIDEO`, then describe the sounds you want. One render returns both the video with its new soundtrack and a separate `AUDIO` output. Requires Tela v0.5.22 or newer. [Timing and format limits](#more-models-and-standalone-upscaling)
 

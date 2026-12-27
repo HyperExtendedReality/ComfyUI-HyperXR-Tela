@@ -4,7 +4,7 @@
 
 [Tela 官方项目](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**插件版本 0.28.1** · 2026-12-27
+**插件版本 0.28.2** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,7 +33,9 @@
 
 ## 更新历史
 
-### 未发布
+### 0.28.2 更新 · H3 视频配音
+
+更新插件后重启 ComfyUI 即可。已有工作流保留原来的设置和接线。推荐运行时仍为 Tela v0.6.1。
 
 **[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** 为已有视频替换音轨。接入 **Tela H3 Models** 和 `VIDEO`，用提示词描述希望听到的声音。一次运行即可得到配音后的视频和独立的 `AUDIO` 音轨。需要 Tela v0.5.22 或更高版本。[时长与格式限制](#更多模型与独立超分)
 
