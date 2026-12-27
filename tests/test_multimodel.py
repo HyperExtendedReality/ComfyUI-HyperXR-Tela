@@ -42,10 +42,11 @@ class FamilyTests(unittest.TestCase):
                 size = next(p for p in inputs if p.id == "size_mode")
                 self.assertEqual(size["options"], ["custom", "match first picture"])
                 self.assertTrue({"width", "height"} <= remaining)
+            expected = {p.id for p in render.source.define_schema().inputs} - {"vram_budget"}
             if render is v2.TelaViggleRemakeV2:
                 self.assertTrue(next(p for p in config.inputs if p.id == "sigmas")["optional"])
+                expected.add("keyframe_until")
             self.assertFalse(fields & remaining)
-            expected = {p.id for p in render.source.define_schema().inputs} - {"vram_budget"}
             if render is v2.TelaH3ImageV2:
                 expected.update(("plato_key", "canvas"))
                 self.assertEqual(inputs[-1].id, "canvas")
@@ -373,6 +374,29 @@ class FamilyTests(unittest.TestCase):
                     run_node(**new)
                     args = run.call_args.args[1]
                     self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--guide-megapixels"], sent)
+
+    def test_viggle_keyframe_until_reaches_tela_only_when_changed(self):
+        # Saved workflows list widget values by position, so the new control goes last.
+        *old, control = v2.TelaViggleOptions.define_schema().inputs
+        self.assertEqual([item.id for item in old], ["checkpoint", "text_encoder", "video_vae", "audio_vae", "task_type",
+                                                     "pins", "knots", "options", "sigmas"])
+        self.assertEqual(control.id, "keyframe_until")
+        self.assertEqual([control[key] for key in ("default", "optional", "socketless", "advanced")], [0.9, True, True, True])
+        weights = dict(checkpoint="c", text_encoder="te", video_vae="v", audio_vae="a", task_type="swap", pins="", knots="")
+        commands = []
+        for new, sent in (({}, []), ({"keyframe_until": 0.9}, []), ({"keyframe_until": 0.0}, ["0"]),
+                          ({"keyframe_until": 0.5}, ["0.5"])):
+            options = v2.TelaViggleOptions.execute(**weights, **new).args[0]
+            with (self.subTest(new), patch.object(viggle, "allocate_comfy_task_directory", return_value=self.task),
+                  patch.object(viggle, "upright_video_source", return_value="source.mp4"),
+                  patch.object(viggle, "write_prompt", return_value="@prompt"),
+                  patch.object(viggle, "video_output"), patch.object(viggle, "run_cli") as run):
+                v2.TelaViggleRemakeV2.execute(options, video=None, size_mode="Tela Default", frames=0, prompt="swap", seed=42)
+                args = run.call_args.args[1]
+                self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--keyframe-until"], sent)
+                commands.append(args)
+        self.assertEqual(commands[0], commands[1])
+        self.assertEqual(len(commands[2]), len(commands[0]) + 2)
 
     def test_cli_render_nodes_forward_the_vram_handoff(self):
         refvsr = load_plugin_module("refvsr_node")

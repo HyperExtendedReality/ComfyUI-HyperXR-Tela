@@ -449,7 +449,7 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 
 **Viggle 源视频**　Frames 填 0 时，Tela 使用整段视频，按 24 fps 计，并缩短到 17 × n + 5 帧。高级选项里的 `Guide Megapixels` 设置 Tela 读取源视频时的像素面积，填 0 则按输出尺寸读取。面积越小，计算量越小。[上游测试](https://github.com/sfumato-ai/tela/blob/v0.5.25/README.md#8--viggle-remake-character-swap--video-editing)中，输出 0.57 MP、按 0.28 MP 读取时，耗时由 89.0 秒降到 64.5 秒（RTX 3090，90 帧）。插件未复测。
 
-**Viggle 钉帧**　Picture Count 为 0 时不显示钉帧行。按所有图片批次展开后的顺序计数，填到需要钉帧的最后一张图即可。图片编号从 1 开始，视频帧号从 0 开始。
+**Viggle 钉帧**　Picture Count 为 0 时不显示钉帧行。按所有图片批次展开后的顺序计数，填到需要钉帧的最后一张图即可。图片编号从 1 开始，视频帧号从 0 开始。默认只在 sigma 不低于 0.9 时起作用，也就是前几步，这是 Tela 为 Viggle 设定的值。可用 Tela Viggle Options 高级选项里的 **Keyframe Until** 调整，填 0 则每一步都起作用。Tela 分成多个窗口渲染时，用了钉帧就必须填 0。
 
 **Dub Video 配音**　Ref2VA 和 FL2VA 主模型都可以用。Tela 按 24 fps 观看视频，并缩短到 17 × n + 5 帧，所以结尾最多有 0.7 秒无声。`Megapixels` 只决定模型观看时的画面大小，成片保留原来的尺寸和帧率。MP4、MOV 和 WebM 沿用原容器，其他格式输出为 MKV。裁剪过的视频和由图片组成的视频还没有文件，ComfyUI 会先按 Save Video 的方式编码一次。带 90° 或 270° 旋转标记的手机视频会保留标记，但每分钟 1080p 视频暂时需要约 2–8 GB 空间。不保证口型同步。可变帧率的视频可能音画错位，请先转成固定帧率。
 
