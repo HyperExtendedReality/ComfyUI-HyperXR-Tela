@@ -15,6 +15,15 @@ import latent_worker
 
 
 class TelaLatentTest(unittest.TestCase):
+    def test_canvas_target_tracks_native_rounding(self):
+        job = dict(width=480, height=544, frames=22, host_options={"mask": "mask.png"})
+        for mode, scale, expected in (("same_size", 2, (480, 544, 22)),
+                                      ("4+2", 1.5, (704, 832, 22)),
+                                      ("denoise", 1.1, (544, 608, 22))):
+            with self.subTest(mode=mode):
+                job["native_upscale"] = dict(mode=mode, scale=scale)
+                self.assertEqual(latent_worker.expected_canvas_size(job), expected)
+
     def test_canvas_uses_full_rgb_and_pcm_instead_of_crop_latent(self):
         w = latent_worker
         session, lib = Mock(), Mock()
@@ -44,7 +53,8 @@ class TelaLatentTest(unittest.TestCase):
             pcm.fill(0)
             self.assertEqual(output.with_suffix(".rgb").read_bytes(), expected_frames)
             with np.load(output) as data:
-                self.assertEqual(set(data.files), {"audio", "audio_rate"})
+                self.assertEqual(set(data.files), {"audio", "audio_rate", "size"})
+                self.assertEqual(data["size"].tolist(), [64, 32, 5])
                 np.testing.assert_array_equal(data["audio"], expected_pcm)
                 self.assertEqual(data["audio_rate"], 32000)
             for field in ("width", "height", "frame_count", "audio_samples", "audio_rate", "frames", "audio"):
@@ -53,6 +63,28 @@ class TelaLatentTest(unittest.TestCase):
                     setattr(result, field, None if field in ("frames", "audio") else 0)
                     with self.assertRaisesRegex(RuntimeError, "composited canvas|no audio"):
                         w.render(job, str(output), session)
+                    result = original
+            # A native upscale returns the size of its second pass, but never another number of frames.
+            small = {**job, "width": 32, "height": 16, "host_options": {"canvas": "in.mkv", "mask": "mask.png"}}
+            with self.assertRaisesRegex(RuntimeError, "composited canvas"):
+                w.render(small, str(output), session)
+            small["native_upscale"] = dict(path="up", mode="denoise", scale=2., denoise=.3)
+            with self.assertRaisesRegex(RuntimeError, "composited canvas"):  # RefVSR without a mask skips the edit.
+                w.render({**small, "host_options": {"canvas": "in.mkv"}}, str(output), session)
+            w.render(small, str(output), session)
+            with np.load(output) as data:
+                self.assertEqual(data["size"].tolist(), [64, 32, 5])
+            # Reject both a missing 2x upscale and a size change in a same-size pass.
+            for mode, height in (("denoise", 32), ("same_size", 64)):
+                wrong = dict(small, width=64, height=height, native_upscale=dict(small["native_upscale"], mode=mode))
+                with self.subTest(mode=mode), self.assertRaisesRegex(RuntimeError, "composited canvas"):
+                    w.render(wrong, str(output), session)
+            for field, value in (("width", 0), ("height", 0), ("frame_count", 0), ("frame_count", 4), ("frames", None)):
+                with self.subTest(upscaled=field, value=value):
+                    original = w.Outputs.from_buffer_copy(result)
+                    setattr(result, field, value)
+                    with self.assertRaisesRegex(RuntimeError, "composited canvas"):
+                        w.render(small, str(output), session)
                     result = original
             # With Audio Mode none Tela returns no sound. The node outputs silence as long as the video.
             result.audio, result.audio_samples, result.audio_rate = None, 0, 0

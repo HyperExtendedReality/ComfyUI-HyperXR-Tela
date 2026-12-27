@@ -3,11 +3,11 @@ from comfy_api.latest import io
 
 from .backend import (allocate_comfy_task_directory, executable_features, find_executable, require_stage2_warmup,
                       temporary_inputs)
-from .cli_media import (keep_comfy_models, pictures_input, run_cli, runtime_args, upright_video_source, video_output,
-                        weight_input, weight_path, write_pictures, write_prompt)
+from .cli_media import (has_sound, keep_comfy_models, pictures_input, run_cli, runtime_args, upright_video_source,
+                        video_output, weight_input, weight_path, write_pictures, write_prompt)
 from .latent_worker import latent_upscaler_argument, uses_refine_modifiers
 from .lora_modes import lora_arguments
-from .nodes import TelaRuntimeNode
+from .nodes import TelaRuntimeNode, seed_input
 from .sampler_node import effective_vram_budget
 from .sampler_v2 import (SAME_SAMPLER, TelaModel, TelaOptions, refine_sampler_input, refine_sampler_value,
                          set_stage2_warmup, settings_schema, stage2_warmup_inputs)
@@ -68,10 +68,11 @@ class TelaRefVSRVideo(TelaRuntimeNode):
     def define_schema(cls):
         return io.Schema(
             node_id="MieTelaRefVSRVideo", display_name="Tela RefVSR Video 🐑", category="Mie/Tela",
-            description="Upscale an existing video with Ref2VA, the TaoMate adapter and RefVSR Settings.",
+            description="Upscale an existing video with Ref2VA, the TaoMate adapter and RefVSR Settings. "
+                        "The result has 24 fps.",
             inputs=[TelaModel.Input("model"), TelaOptions.Input("options"), io.Video.Input("video"),
                     io.String.Input("prompt", multiline=True),
-                    io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                    seed_input(),
                     pictures_input()],
             outputs=[io.Video.Output("video")],
         )
@@ -96,8 +97,10 @@ class TelaRefVSRVideo(TelaRuntimeNode):
                     "--text-encoder", str(weight_path("text_encoders", model["text_encoder"])),
                     "--video-vae", str(vae), "--video-vae-decode", str(vae),
                     "--audio-vae", str(weight_path("vae", model["audio_vae"])),
-                    "--canvas", str(upright_video_source(video, work)), "--prompt", write_prompt(work, prompt),
+                    "--canvas", str(source := upright_video_source(video, work)), "--prompt", write_prompt(work, prompt),
                     "--seed", str(seed), "--vram-budget", budget, "--latent-upscaler", latent_upscaler_argument(spec)]
+            if not has_sound(source):  # Tela would make up a soundtrack.
+                args.extend(["--audio", "none"])
             # "none" first: with the checkpoint of its default preset, Tela would add the LoRA and Spark of that preset.
             for item in ("none", *lora_arguments(checkpoint, model.get("lora_stack") or ())):
                 args.extend(["--lora", item])

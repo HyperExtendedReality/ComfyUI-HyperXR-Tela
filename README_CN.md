@@ -182,9 +182,9 @@
 **Spectral 接线提示**　Tela v0.5.24 只在 H3 上支持 Spectral。使用 RefVSR、其他原生潜空间放大或 Ideogram Canvas 时，请断开 Spectral 或设为 `off`。使用 Spectral 时，窗口和引导节点可以保留默认设置。
 
 - [Ref2VA Spectral Speed](example_workflows/Tela%20Ref2VA%20Spectral%20Speed%20Pika%20V2.json) 仅当密集参考行占总行数至少 [10%](https://github.com/sfumato-ai/tela/blob/v0.5.24/native/src/models/h3/dit_spectral.cpp#L230) 时，Tela 才会在低分辨率步骤额外缩小参考图或引导视频。参考较少时，`speed` 和 `on` 可能表现相同。`speed fixed` 可指定切换步数。
-- [LiteCa](example_workflows/Tela%20LiteCa%20V2.json) 需要 **Tela v0.5.24 或更高版本**。在 **Tela Step Cache Settings** 选择 `liteca`。示例使用基础模型和 Euler 20 步。上游推荐至少 10 步的确定性采样，LCM 等随机采样器会跳过 LiteCa。
+- [LiteCa](example_workflows/Tela%20LiteCa%20V2.json) 需要 **Tela v0.5.24 或更高版本**。在 **Tela Step Cache Settings** 选择 `liteca`。示例使用基础模型和 Euler 20 步。上游推荐至少 10 步的确定性采样，LCM 等随机采样器会跳过 LiteCa。LiteCa 在长视频上要多用几 GB 显存。若因此无法一次渲染完，Tela 会改为分窗并关闭 LiteCa。这类视频请选 `off` 或 `tea`，以便一次渲染完。
 - [Ideogram Canvas](example_workflows/Tela%20Ideogram%20Canvas%20V2.json) 可用白色遮罩局部重绘，也可断开遮罩对整图做图生图。画布决定尺寸，额外的参考图单独接入。
-- [RefVSR 放大已有视频](example_workflows/Tela%20RefVSR%20Video%20V2.json) 和 [Ref2VA 生成并放大](example_workflows/Tela%20Ref2VA%20RefVSR%20V2.json) 都要配套使用 [TaoMate-RefVSR](https://huggingface.co/TaoLiveAIGC/TaoMate-RefVSR) 的两个文件。将 `adapter.safetensors` 放入 `models/loras/TaoMate-RefVSR/`，将 `upsampler.safetensors` 放入 `models/latent_upscale_models/TaoMate-RefVSR/`。RefVSR Settings 的 1 或 2 步只控制放大后的精修，原来的 Pika 4+2 仍用 Native Upscale Settings。RefVSR 的精修步默认由 Tela 用 Euler 执行；Tela v0.5.26 起，RefVSR Settings 可选的 `refine_sampler` 可改为其他求解器，`same` 即保持该默认。
+- [RefVSR 放大已有视频](example_workflows/Tela%20RefVSR%20Video%20V2.json) 和 [Ref2VA 生成并放大](example_workflows/Tela%20Ref2VA%20RefVSR%20V2.json) 都要配套使用 [TaoMate-RefVSR](https://huggingface.co/TaoLiveAIGC/TaoMate-RefVSR) 的两个文件。将 `adapter.safetensors` 放入 `models/loras/TaoMate-RefVSR/`，将 `upsampler.safetensors` 放入 `models/latent_upscale_models/TaoMate-RefVSR/`。RefVSR Settings 的 1 或 2 步只控制放大后的精修，原来的 Pika 4+2 仍用 Native Upscale Settings。RefVSR 的精修步默认由 Tela 用 Euler 执行；Tela v0.5.26 起，RefVSR Settings 可选的 `refine_sampler` 可改为其他求解器，`same` 即保持该默认。**Tela RefVSR Video** 会把视频统一转成 24 fps，60 fps 的素材会丢掉一半以上的帧。需要保留帧率时，请用 **Tela Video Upscaler V2**。
 
 **Tela Video Encoding Options** 控制 Tela 直接写出的视频，可选择 `auto`、`h264_nvenc` 或 `libx264`。H3 采样器输出图像帧，后面的 ComfyUI 保存节点自行决定编码。
 
@@ -425,7 +425,7 @@ YOLO 示例用 `has_face` 在全片无有效人脸时直接输出原画。可选
 | --- | --- | --- |
 | Tela Ideogram Options | Tela Ideogram Image V2 | 主模型、编码器、VAE、Snapback 和可选 LoRA。提示词、尺寸和步数在执行节点。 |
 | Tela H3 Image Options | Tela H3 Image V2 | 选择 H3 图片模型、编码器、图片和视频 VAE，按需接入 LoRA。 |
-| Tela Upscaler Options | Tela Image Upscaler V2 / Tela Video Upscaler V2 | 图片、视频可共用配置。数值选 `default` 沿用 Tela 默认值，选 `Custom` 后单独设置，种子和噪声可明确设为 0。SeedVR2 的 Batch 可选 `auto` 或自定义 1、5、9、13 等帧数。 |
+| Tela Upscaler Options | Tela Image Upscaler V2 / Tela Video Upscaler V2 | 图片、视频可共用配置。数值选 `default` 沿用 Tela 默认值，选 `Custom` 后单独设置，种子和噪声可明确设为 0。种子为 `default` 时，Tela 每次使用新的随机种子。SeedVR2 的 Batch 可选 `auto` 或自定义 1、5、9、13 等帧数。 |
 | Tela Viggle Options | Tela Viggle Remake V2 | 选择模型、Swap 或 Edit、钉帧和时间表。视频及图片接执行节点。 |
 
 这五个执行节点都可通过 Runtime Settings 传递显存预算、内存预算、GPU Limit 和 Preload Codecs。H3 Image 与 Viggle 还可传入 Attention、Text Refiner Residency 和 Guidance Settings。Viggle 可接 Window Settings，强制单窗时要指定帧数。各参数的实际效果取决于 Tela。FastH3 继续使用原来的 Ref2VA V2 接线。
@@ -449,7 +449,7 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 
 **Viggle 源视频**　Frames 填 0 时，Tela 使用整段视频，按 24 fps 计，并缩短到 17 × n + 5 帧。高级选项里的 `Guide Megapixels` 设置 Tela 读取源视频时的像素面积，填 0 则按输出尺寸读取。面积越小，计算量越小。[上游测试](https://github.com/sfumato-ai/tela/blob/v0.5.25/README.md#8--viggle-remake-character-swap--video-editing)中，输出 0.57 MP、按 0.28 MP 读取时，耗时由 89.0 秒降到 64.5 秒（RTX 3090，90 帧）。插件未复测。
 
-**Viggle 钉帧**　Picture Count 为 0 时不显示钉帧行。按所有图片批次展开后的顺序计数，填到需要钉帧的最后一张图即可。图片编号从 1 开始，视频帧号从 0 开始。
+**Viggle 钉帧**　Picture Count 为 0 时不显示钉帧行。按所有图片批次展开后的顺序计数，填到需要钉帧的最后一张图即可。图片编号从 1 开始，视频帧号从 0 开始。默认只在 sigma 不低于 0.9 时起作用，也就是前几步，这是 Tela 为 Viggle 设定的值。可用 Tela Viggle Options 高级选项里的 **Keyframe Until** 调整，填 0 则每一步都起作用。Tela 分成多个窗口渲染时，用了钉帧就必须填 0。
 
 **Dub Video 配音**　Ref2VA 和 FL2VA 主模型都可以用。Tela 按 24 fps 观看视频，并缩短到 17 × n + 5 帧，所以结尾最多有 0.7 秒无声。`Megapixels` 只决定模型观看时的画面大小，成片保留原来的尺寸和帧率。MP4、MOV 和 WebM 沿用原容器，其他格式输出为 MKV。裁剪过的视频和由图片组成的视频还没有文件，ComfyUI 会先按 Save Video 的方式编码一次。带 90° 或 270° 旋转标记的手机视频会保留标记，但每分钟 1080p 视频暂时需要约 2–8 GB 空间。不保证口型同步。可变帧率的视频可能音画错位，请先转成固定帧率。
 
@@ -509,7 +509,7 @@ V2 的选项始终可见。所选功能需要更新的运行时，执行采样�
 - [图片局部重绘](example_workflows/Tela%20H3%20Image%20Canvas%20V2.json) · 加载原图，在加载图像节点的遮罩编辑器中涂出要修改的区域，写出修改后的画面。选好 Image VAE 和 Video VAE。整图编辑时断开 MASK。
 - [视频局部重绘](example_workflows/Tela%20Ref2VA%20Video%20Canvas%20V2.json) · 载入恒定 24 fps 原片和同步灰度遮罩视频，也可以接一张 MASK。白色重绘，黑色保护。示例将原声直连到 Create Video。人脸移动时应提供逐帧跟随的遮罩。**FaceFix** 根据整段遮罩确定一个固定裁切框，在框内重绘后贴回原片。它本身不检测或跟踪人物。
 
-宽高都应为 32 的倍数。视频用 5 + 17n 帧，或选择 **Pad Last Frame & Trim**，重复最后一帧和遮罩，输出时裁回原长度。只在 Canvas 调整 **denoise**，采样器的 denoise 保持 1。尺寸取自画布。手机竖拍的视频，尺寸和遮罩都以竖直画面为准。使用 **empty latent** 和 **images** 输出。贴回后的完整画面没有对应的视频或音画 latent，不能直接用于二采。
+宽高都应为 32 的倍数。视频用 5 + 17n 帧，或选择 **Pad Last Frame & Trim**，重复最后一帧和遮罩，输出时裁回原长度。只在 Canvas 调整 **denoise**，采样器的 denoise 保持 1。尺寸取自画布。V2 视频采样器接带遮罩的画布时，也可以用 **Tela Native Upscale Settings**（需要 Tela v0.5.24 或更高版本），输出为放大后的尺寸。请选 `denoise` 模式，`M+N` 要求 Canvas 的 denoise 为 1。它不能与 **FaceFix** 同时使用。手机竖拍的视频，尺寸和遮罩都以竖直画面为准。使用 **empty latent** 和 **images** 输出。贴回后的完整画面没有对应的视频或音画 latent，不能直接用于二采。
 
 不接 Canvas 时，V2 视频采样器可以在 samples 留空时直接设置宽、高、帧数。接入 latent 后以其尺寸为准。选择 **input latent** 仍须连接 samples。
 
@@ -544,7 +544,7 @@ V2 的选项始终可见。所选功能需要更新的运行时，执行采样�
 | **Tela Window Settings** | 一采的窗口长度、重叠帧数、混合模式、RoPE、预热步数、继承帧数、强制单窗和 Reblock Reuse。长度和重叠量填 `0` 时由 Tela 决定。`warmup` 和自定义继承帧数需要 Tela v0.5.1 或更新版本。`res_multistep`、`er_sde` 和 `dpmpp` 系列分窗时请选择 `pin`。**Reblock Reuse** 用于 Spark 注意力，`on` 沿用上一个稀疏步的分块顺序，`off` 每步重新计算。窗口较小时 Tela 使用密集注意力，这个选项不起作用。 |
 | **Tela Extend Settings** | 设置要续接的片段、取尾部还是头部、锚点长度（`17 × n + 5` 帧，连同音轨锁定时为 39、90、141……）、锁定到哪个输出帧、是否连同音轨锁定、是否用 `soft` 只做引导。Tela 会把锚点缩放并裁切到成片尺寸，成片宽高比请与原片一致。录屏和部分手机的素材是可变帧率，请先转成固定帧率：ComfyUI 按平均帧率给出画面，锚点的画面和声音会错开。接入 H3 Canvas 时，Tela 只接受 `soft` 锚点，并请关闭 FaceFix：FaceFix 只渲染遮罩周围的区域，锚点却会用整幅画面去引导它。要把原片接在新片段前面，请将原片的图像和音频作为 A、采样节点的输出作为 B 接入 **Tela Join H3 Segments**，再用整数节点把锚点长度接到 `overlap_frames`。拼接时，原片须为 24 fps，尺寸与成片相同，并带有音轨。锁定锚点不支持的长度和位置由 Tela 报错说明。 |
 | **[Tela Prefix Noise Options](example_workflows/Tela%20Prefix%20Noise%20V2.json)** | Tela v0.6.1。接在 Extend 或 Segment 的 options 链上。范围 0–0.5，示例为 0.05。只对模型看到的视频历史加噪，锁定区域仍保留原值。0 关闭此选项，包括上游节点已设置的值。 |
-| **Tela ControlNet Settings** | 设置控制视频或图片、`models/model_patches` 中的 ControlNet 文件、强度和生效的采样区间。IMAGE 批次按 24 fps 计，其他帧率请接 VIDEO。需要剪枝过的 INT8 或 BF16 H3 主模型。INT8 Union v2 文件约多占 4.3 GB 显存（上游公布）。Window Frames 保持 0，Force Single Pass 保持关闭，因为 Tela 不接受 ControlNet 与窗口长度同用，也不支持与 H3 Canvas 同用。Tela 提示需要分窗时，请减少帧数、缩小尺寸或提高 VRAM Budget。 |
+| **Tela ControlNet Settings** | 设置控制视频或图片、`models/model_patches` 中的 ControlNet 文件、强度和生效的采样区间。IMAGE 批次按 24 fps 计，其他帧率请接 VIDEO。需要剪枝过的 INT8 或 BF16 H3 主模型。INT8 Union v2 文件约多占 4.3 GB 显存（上游公布）。显存不足时，Tela v0.6.1 会把放不下的部分留在系统内存，按需传输。Window Frames 保持 0，Force Single Pass 保持关闭，因为 Tela 不接受 ControlNet 与窗口长度同用，也不支持与 H3 Canvas 同用。Tela 提示需要分窗时，请减少帧数、缩小尺寸或提高 VRAM Budget。 |
 | **Tela Preview Settings** | 默认关闭。开启一采预览后可设置间隔、尺寸、动画和解码器。 |
 
 **为每个窗口写提示词**　一采较长、由 Tela 分成多个窗口采样时，每个窗口可以使用不同的内容。各段之间写 `||`，两侧都要有空格或换行。第一段用于第一个窗口。窗口多于段数时，剩余窗口沿用最后一段。窗口少于段数时，多出的段落不会使用。请同时设置 **Window Frames**，否则窗口数由 Tela 根据空闲显存决定。有两个或更多窗口时，控制台以 `windows=` 显示窗口数，与段数不一致时会给出警告。只有一个窗口时，整段文字连同 `||` 作为一条提示词，控制台也没有 `windows=`。提示词既没有 `||` 也没有换行时，两侧带空格的 `|` 同样会分段，除非 **Window RoPE** 设为 `global`。
@@ -723,7 +723,7 @@ Windows cu134 另测了 FL2VA 的 **TAEH3 Native** 单帧与四帧动画预览�
 ### 实时预览和显存预算
 
 - **H3 Image V2** 可在采样过程中显示预览。四份 [H3 Image 示例](example_workflows/Tela%20H3%20Image.json)均已接入 **Tela Preview Settings**，使用 Latent2RGB，长边 512 像素，刷新间隔 1 秒。已有的 H3 Image V2 工作流可将该节点串入 options，打开 **Live Preview**。帧数和播放帧率只对视频生效。最终成图仍由所选的 Image VAE 解码。
-- 在 **Model Residency** 允许时，H3 Image V2 在 H3 常驻进程上渲染，连续出图不再每张重新加载模型，见[模型驻留](#模型驻留)。没有常驻进程时（Release After Run 且无运行中的进程、不支持常驻的环境），关闭预览的渲染沿用 `tela render`，开启 Live Preview 仍走一次性原生进程；旧版 Tela Image 节点始终使用 CLI。选择 TAEH3 Native 时，显存预算不足可能导致 Tela 跳过预览。Latent2RGB 无需额外权重。
+- 在 **Model Residency** 允许时，H3 Image V2 在 H3 常驻进程上渲染，连续出图不再每张重新加载模型，见[模型驻留](#模型驻留)。没有常驻进程时（Release After Run 且无运行中的进程、不支持常驻的环境），关闭预览的渲染沿用 `tela render`，开启 Live Preview 仍走一次性原生进程；旧版 Tela Image 节点始终使用 CLI。**TAEH3 Native** 只显示 Tela 解码的预览图。选择 **TAEH3 Native (Auto Fallback)** 后，若某一步仅返回潜空间数据，插件会用 Latent2RGB 显示该步预览，每次渲染只提示一次。两种模式均需 TAEH3 权重，均不影响最终成片。
 - **视频采样**的 Live Preview 默认关闭。使用 Tela ABI 4 或 5 从 `empty latent` 开始采样时，打开它可显示**刷新间隔**（默认 1 秒）、**预览长边**（256 px）、**预览帧数**（1）和**预览解码器**。帧数大于 1 时会播放无声动画，并显示**播放帧率**（12 fps）。每次更新预览当前采样窗口。
 - **Latent2RGB** 是默认预览解码器。把 `taeh3.safetensors` 放进 `models/vae_approx`，再从 **Preview Decoder** 选择它，即可在 CPU 上用 Tiny VAE 解码一小段预览。Tiny VAE 不可用时回退到 Latent2RGB。
 - **VRAM Budget** 默认是 `auto`，也可选 `24gb` 和 `32gb`。V2 选择 `Custom` 后分别设置数值和单位，例如 `7230` 和 `MB`。V1 仍可填写 **Custom VRAM Budget**。Windows 上有工作流通过了 `3gb` 和 `4gb` 实测。低显存预算可能增加主机内存用量，本次 Linux RTX 3060 实例有 24 GiB 主机内存，`3gb` 测试时因主机内存不足中止。ComfyUI 的条件编码和 VAE 解码另有显存开销。
@@ -762,7 +762,7 @@ ComfyUI 的「卸载所有模型和缓存」也会释放 Tela，当前工作流�
 |---|---|
 | **One Shot** | `default` 和旧工作流缺参时均不传此选项，沿用 Tela 默认行为。`on` 传入 `one-shot=on`，在 Tela 内优先于编解码器预加载。`off` 显式关闭 One Shot。仅影响 Tela 自己加载的模型。 |
 | **Preload Codecs** | 一采和原生放大时，`default` 沿用 Tela 配置（含 `TELA_PRELOAD_CODECS`），`on` 请求 Tela 将自己的文本编码器和 VAE 留在系统内存，`off` 关闭预加载。这个开关不控制 ComfyUI 单独加载的编码器和 VAE。 |
-| **RAM Budget** | `auto` 沿用 Tela 配置（含 `TELA_RAM_BUDGET`）。也可选 `Custom` 并设置 48 GB 或 49152 MB，为 Tela 提供系统内存预算。显存仍由 **VRAM Budget** 控制。请为 ComfyUI 和系统留出内存。 |
+| **RAM Budget** | `auto` 沿用 Tela 配置（含 `TELA_RAM_BUDGET`）。也可选 `Custom` 并设置 48 GB 或 49152 MB，为 Tela 提供系统内存预算。预算太小、放不下模型时，每次渲染都要重新加载。实测主模型和文本编码器共 37 GB、VRAM Budget 为 10 GB，重复渲染在 24 GB 时用了 30 秒，在 32 GB 和 `auto` 时只要 12 秒（RTX 5080，Tela v0.6.1，1280 × 736，39 帧，2 步）。显存仍由 **VRAM Budget** 控制。请为 ComfyUI 和系统留出内存。 |
 | **Keep ComfyUI Models** | 高级选项。关闭时沿用原行为，Tela 启动前卸载全部 ComfyUI 模型。开启并设置显式 **VRAM Budget** 时，只释放该预算加 2 GiB 余量，让 ComfyUI 的 VAE 和编码器尽量留在显存中。ComfyUI 先卸载自己的模型，仍然不足时空闲的 H3 常驻进程才会 park。已 park 的常驻进程仍保留进程和转存到主机内存的权重，主机内存需同时容纳它和命令行进程；主机内存紧张时请选择 Release After Run。预算为 `auto` 时不生效。 |
 
 **独立二采（`input latent`）和续接中的采样回放（Replay）** 由 ComfyUI 负责文本编码等操作。Tela 的 **RAM Budget** 只对 Tela 自身生效，**Preload Codecs** 也无法让 ComfyUI 加载的文本编码器和 VAE 常驻内存。
@@ -773,7 +773,7 @@ ComfyUI 的「卸载所有模型和缓存」也会释放 Tela，当前工作流�
 
 **阅读日志**　采样结束后查看 ComfyUI 控制台的 `Memory summary`。只显示该次运行中 Tela 实际报告的指标。
 
-- `file-backed weights` 是映射到模型文件的权重量，实际读盘量取决于系统缓存。若模型盘持续繁忙且出现 `OFF(branch_lora)`，INT8 模型可将 **Tela Add LoRA** 设为 `auto` 再比较。新的示例已用 `auto`，旧工作流仍保留保存的模式。
+- `file-backed weights` 是映射到模型文件的权重量，实际读盘量取决于系统缓存。若模型盘持续繁忙且出现 `OFF(branch_lora)`，INT8 模型可将 **Tela Add LoRA** 设为 `auto` 再比较。新的示例已用 `auto`（FL2V Turbo 除外），旧工作流仍保留保存的模式。
 - `text encoder evictions` 是文本编码器从显存换出的次数。预加载到系统内存后仍可能发生换出。若看到 `preload_codecs degraded to disk`，检查可用内存和预算。若看到 `heap_host_pageable`，主机到显卡的传输可能变慢，可关闭预加载再对照。
 
 ### 性能与精度调优
@@ -785,18 +785,18 @@ ComfyUI 的「卸载所有模型和缓存」也会释放 Tela，当前工作流�
 | 控件 | Tela 参数 | 作用 |
 |---|---|---|
 | **CUDA Graph** | `--cuda-graph auto\|on\|off` | 将去噪步骤捕获为 CUDA Graph。开启与否输出相同。显存放不下全部 DiT block、需要流式加载时（16 GB 显卡通常如此），Tela 会关闭它，并在日志中写明 `cuda_graph=OFF(streamed_blocks)`。 |
-| **QKV Chunk** | `--qkv-chunk auto\|off\|N` | 将注意力投影分块计算。Custom 填 64 的倍数。分块越小，长视频的显存峰值越低。 |
-| **Spark Tuning** | `--spark-topk`、`--spark-warmup`、`--spark-min-rows` | 用于 Attention `spark`。Custom 同时传递三个值，初始为 Tela 的默认值 0.2、0.2 和 12288。 |
+| **QKV Chunk** | `--qkv-chunk auto\|off\|N` | 将注意力投影分块计算。Custom 填 64 的倍数。分块越小，长视频的显存峰值越低。默认由 Tela 按空闲显存选择分块大小，而分块大小会影响画面。需要同一种子每次得到相同画面时，请用 Custom 固定，例如 2048。 |
+| **Spark Tuning** | `--spark-topk`、`--spark-warmup`、`--spark-min-rows` | 用于 Attention `spark`。Custom 同时传递三个值，初始为 Tela 的默认值 0.2、0.2 和 12288。这时预热也会用于 M+N 和 RefVSR 的二阶段。使用 Tela v0.6.1 时，把 **Stage 2 Spark Warmup** 设为 Custom 0 即可跳过二阶段预热。 |
 | **Block Reuse** | `--reuse on\|off`、`--reuse-blocks`、`--reuse-anchor`、`--reuse-schedule` | 跨步复用参考图、引导视频和参考音频的 KV，没有这些素材时不起作用。首帧和尾帧不算。Blocks 填 `0` 时沿用 Tela 的 60% DiT block。分窗渲染，或使用 Spectral、LiteCa 时，Tela 会跳过复用。 |
-| **Attention Precision** | `--quant attn=fp8\|int8\|fp4` 或 `--quant attn-dense=f16` | Tela 默认按显卡选择 `fp8` 或 `int8`。`fp4` 需要 Blackwell 显卡和 Tela v0.5.1 或更新版本。`f16` 仅影响 Dense 注意力，Q·K 使用 INT8，P·V 使用 FP16 输入、FP32 累加。 |
+| **Attention Precision** | `--quant attn=fp8\|int8\|fp4` 或 `--quant attn-dense=f16` | Tela 默认按显卡选择 `fp8` 或 `int8`。`fp4` 需要 Blackwell 显卡和 Tela v0.5.1 或更新版本。[贡献者在 RTX 5080 上测试](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/93)（Tela v0.6.1、960 × 544、124 帧）时，`fp4` 采样比 `fp8` 快约 12%，开启 Spark 时快约 7%，整个工作流缩短约 3%。这次测试的画面略微偏软。实际表现因配置而异。`f16` 仅影响 Dense 注意力，Q·K 使用 INT8，P·V 使用 FP16 输入、FP32 累加。 |
 | **Video Decoder Precision** | `--quant vae-video-dec=int8\|int8:bf16\|int4\|fp16` | 作用于所选视频 VAE。`int8`、`int8:bf16` 和 `int4` 需要 INT8 文件，`fp16` 需要 FP16 文件。`int4` 以解码质量换显存，需要 RTX 30 或 40 系显卡。需要 Tela v0.5.8 或更新版本，`fp16` 需要 v0.5.22。 |
 | **Text Encoder Precision** | `--quant text=auto\|int8\|int4\|w4a8\|w4a16\|nvfp4\|nvfp4a8\|bf16` | Tela 会从所选文件读取精度，只在需要强制某条路径时设置。`w4a16` 需要 Tela v0.5.22 或更新版本，除 `int8` 和 `int4` 外的其他取值需要 v0.5.1。 |
-| **Reference Tokens** | `--ref-tokens full\|codec\|pcrg` | 接入引导视频时剪枝参考 token：`codec` 作用于引导视频和参考图，`pcrg` 只作用于引导视频。`codec` 需要 Apply Mode 为 `ref` 的 CodecOPSD LoRA，`pcrg` 无需 LoRA，还会对全部 block 开启复用，并取代 Step Cache 的 `tea` 或 `taylor`；已设置复用或使用 LiteCa 时除外。分窗渲染时 Tela 会拒绝这两种模式。 |
+| **Reference Tokens** | `--ref-tokens full\|codec\|pcrg` | 接入引导视频时剪枝参考 token：`codec` 作用于引导视频和参考图，`pcrg` 只作用于引导视频。`codec` 需要 Apply Mode 为 `ref` 的 CodecOPSD LoRA，`pcrg` 无需 LoRA，还会对全部 block 开启复用，并取代 Step Cache 的 `tea` 或 `taylor`；已设置复用或使用 LiteCa 时除外。分窗渲染时 Tela 会拒绝这两种模式。在 Tela v0.6.1 中，没有引导视频时 `codec` 也会剪枝参考图，分窗渲染除外。Drop 只作用于引导视频。 |
 | **Reference Cache** | `--ref-cache off\|auto\|dna` | 跨步缓存参考 token。缓存生效时作用于全部 block，Block Reuse 的设置不起作用。需要 Tela v0.5.1 或更新版本。分窗渲染，或使用 Spectral、LiteCa 时，Tela 会跳过缓存。 |
 
 ### Windows 实测与设置建议
 
-**建议先用 LoRA `auto`、Preload Codecs `default`、RAM Budget `auto`。** 旧工作流如果保存了 `branch`，升级后要在 **Tela Add LoRA** 里手动改为 `auto` 才会启用自动选择。叠加多个 LoRA 时，任一保留的 `branch` 都可能让 INT8 融合优化保持关闭。
+**建议先用 LoRA `auto`、Preload Codecs `default`、RAM Budget `auto`。** 旧工作流如果保存了 `branch`，升级后要在 **Tela Add LoRA** 里手动改为 `auto` 才会启用自动选择。叠加多个 LoRA 时，任一保留的 `branch` 都可能让 INT8 融合优化保持关闭。FL2V Turbo LoRA 例外，[请选 `branch`](#连接多个-lora-和参考素材)。
 
 针对 [Issue #9](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/9)，我们在 Windows V9、RTX 5080 16 GB、Tela v0.5.20 cu128 上测试了水墨猫短片。使用 FL2VA Pruned INT8 ConvRot、Pika FL2VA（强度 1.0）、`pika_6`、种子 77、320 × 192、22 帧，显存预算为 `8gb`。
 
@@ -918,7 +918,7 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 
 **短段的音频时长。** H3 音频 latent 每秒 40 步。24 fps 下的 56 帧落在 93⅓ 步，按 93 步生成时每段约少 8.3 毫秒。两项 56 帧测试的成片音轨都比画面短约 25 毫秒。需要严格对齐时，优先选 39、90、141 等同时满足 H3 帧数规则和 40 Hz 音频时间网格的段长。重叠量可从 39 帧开始试，需小于段长。
 
-这台机器将模型放在本地磁盘，设置了 `H3_HOST_RAM_MB=18432` 和 `H3_HOST_PIN_LIMIT_MB=8192`。它们是本次云机的内存设置。系统内存紧张时，Tela 会从磁盘读取部分权重。若显存回收反复超时，请参阅[模型驻留](#模型驻留)。
+这台机器将模型放在本地磁盘，设置了 `H3_HOST_RAM_MB=18432` 和 `H3_HOST_PIN_LIMIT_MB=8192`。它们是本次云机的内存设置。Tela v0.6.1 的运行库不再读取这两个旧名称，请改用 `TELA_RAM_BUDGET=18432mb` 和 `TELA_HOST_PIN_LIMIT_MB=8192`。系统内存紧张时，Tela 会从磁盘读取部分权重。若显存回收反复超时，请参阅[模型驻留](#模型驻留)。
 
 ## 节点
 
@@ -954,6 +954,7 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 - **LoRA**。把 **Tela Add LoRA 🐑** 的输出接到 **Tela H3 Models**（V2）或 V1 采样器。在末尾空行继续选文件即可叠加，选 `none` 删除该行，权重设为 `0` 可暂停使用并保留设置。旧工作流仍可通过 `stack` 串联，先应用上游列表，再按本节点从上到下的顺序追加。不用 LoRA 时可留空 `lora_stack`。用 `pika_6` 时选择对应的 Pika FL2VA 或 Ref2VA LoRA。该预设固定为 6 步、降噪 1.0。
 - **LoRA 应用方式**。新建节点默认用 `auto`。插件按每个阶段实际使用的主模型读取 Safetensors 文件头。识别到 INT8 或 BF16 时选 `fold`，预量化 INT4、NVFP4 或无法识别时选 `branch`。日志会显示每个自动选择的结果。一采、二采和图像生成都支持。已有工作流里手动选择的模式保持不变，参考专用 LoRA 请手动选 `ref`。
   - `fold` 在加载时合并权重，首次加载可能更慢，但能保留 [Tela 的 INT8 融合计算优化](https://github.com/sfumato-ai/tela/blob/v0.5.20/docs/cli.md#L592-L610)。`branch` 在推理时单独计算 LoRA。两种方式的输出可能有差异，复现旧结果时请保留原选项。
+  - **FL2V Turbo 8 步 LoRA 请选 `branch`。** `fold` 会把合并后的权重舍入到 BF16，INT8 主模型也一样。这个 LoRA 对权重的改动很小，大部分效果会因此丢失。在 INT8 主模型上测了两段画面，`fold` 的结果都更接近不加 LoRA 的视频，而不是 `branch` 的视频。ComfyUI 0.49.0 也会这样丢失效果。默认设置下，**Load LoRA** 的画面接近 `fold`，**Load LoRA (Bypass, Model Only)** 的画面接近 `branch`。改用 `branch` 后，采样从 31 秒变为 36 秒（RTX 5080，Tela v0.6.1，960 × 544，124 帧，8 步）。在 Windows 上使用 Tela v0.5.16 至 v0.5.20 时，`branch` 可能慢得多，请先升级 Tela。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
 - **参考图尺寸与 Prompt Only**。**Tela Ref2VA References V2** 为每张已接入的参考图显示这些控件，用于 `empty latent` 模式。二采和 **Tela Segment Sampler** 的续接段沿用 **Prompt Only**，忽略 **Size**。`auto` 由 Tela 按成片面积缩放，`max` 的短边最多保留 2048 px，`custom` 用 **Megapixels** 指定面积，两者都不会放大图片。参考图越大，生成越慢。**Prompt Only** 只把图片送入文本编码器，提示词里要写明从图中取什么。需要 Tela v0.5.20 或更新版本。
 - **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词用 `<Video 1>` 指代。在 **Tela Ref2VA References V2** 上，接入后会显示更多插口，最多接 16 段，按插口顺序从 `<Video 2>` 继续编号，跳过未接的插口。请在提示词里写明每段视频提供什么，例如 `<Video 1>` 里的女子站在 `<Video 2>` 的街道上。只写编号时，成片可能只重复其中一段。每多接一段参考视频，耗时都会增加。`input latent` 模式下增加得更多，因为 ComfyUI 读取大视频时使用的尺寸比 Tela 更大。独立二采和续接回放会按需读取多路文件视频的画面。选择 **Include** 时会先读取各段伴音，可能增加读取时间。上游已解码的 `IMAGE` 批次或内存视频仍会占用内存。双视频示例把 **Video Megapixels** 设为每路 0.23 MP，减少编码时的画面数据量。接 `VIDEO` 时读取各自的帧率并转为 24 fps。用 VideoHelperSuite 将其他帧率的素材载入为 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 需搭配参考图或引导视频。接入第一份后会显示更多插口，**Tela Ref2VA References V2** 最多接 16 路独立参考音频，原版采样器和 **Tela Ref2VA References** 最多 3 路。从 `empty latent` 开始采样时，两路及以上需要 Tela ABI 5 运行时。
@@ -1048,13 +1049,13 @@ Blackwell 用户还可选 NVFP4 主模型和 NVFP4 AWQ 编码器，加上两份 
 
 ## 示例工作流
 
-建议从 V2 示例开始。FL2VA 和 Ref2VA 各保留一份 V1 基础示例，已保存的 V1 工作流仍可使用。示例中的 **Tela Add LoRA** 默认使用 `auto`。需要复现旧示例时，将对应 LoRA 的 **Apply Mode** 改回 `branch`。
+建议从 V2 示例开始。FL2VA 和 Ref2VA 各保留一份 V1 基础示例，已保存的 V1 工作流仍可使用。示例中的 **Tela Add LoRA** 默认使用 `auto`，只有 Tela Segment Sampler 和 Tela Native Upscale V2 两份示例里的 FL2V Turbo LoRA 使用 `branch`。需要复现 0.18.0 之前的示例时，将对应 LoRA 的 **Apply Mode** 改回 `branch`。需要复现这两份示例在 0.18.0 至 0.28.3 中的结果时，改为 `auto`。
 
 ### Tela v0.5.20 · 面包店快递员
 
 两份三段示例默认只需要一份 **H3 INT8 ConvRot 视频 VAE**。左侧模型配置传递文件路径，右侧 `VAELoader` 用同一文件创建 ComfyUI 的 VAE 对象，在拼接后统一解码。如果更换文件，请同步修改一采、二采和右侧加载器。旧版 ComfyUI 若无法读取量化权重，可将解码器换为 FP16。二采的 3D-Conv 放大模型是另一种模型。
 
-两份三段示例的一采都用 Pika FL2VA LoRA 和 `pika_6`（固定 6 步，降噪 1）。画面漂移控制可选 `off` 或 `anchor`。若要试用 `dynamic` 或 `dynamic_anchor`，请先换用适配 Euler 的 LoRA，并将 A、B、C 的一采一起切换到 Euler。
+两份三段示例的一采都用 Pika FL2VA LoRA 和 `pika_6`（固定 6 步，降噪 1）。画面漂移控制可选 `off` 或 `anchor`。若要试用 `dynamic` 或 `dynamic_anchor`，请先换用适配 Euler 的 LoRA（例如 FL2V Turbo，Apply Mode 选 `branch`），并将 A、B、C 的一采一起切换到 Euler。
 
 默认每段 124 帧对应 37 个视频 latent 时间步。B、C 分别跳过前 39 帧对应的 12 个时间步，只追加 25 个时间步（85 帧）。音频按 24 fps 换算，跳过 1.625 秒，保留约 3.542 秒。左侧控制节点会自动计算这些值。
 
@@ -1130,6 +1131,10 @@ H3 视频帧数按 `5 + 17 × n` 对齐。24 fps 下 5 秒是 120 帧，示例�
 **有说话声却念不对台词怎么办？**
 
 使用 [Plato Key](#使用小型-qwen3-vl-编码器) 时，先换回 H3 32B，并将 Plato Key 设为 `none`。如果角色用错声样，检查参考视频的 `Video Audio` 设置。选 `Include` 且视频有音轨时，即使音轨静音也会占用 `<Audio 1>`，第一份独立声样顺延到 `<Audio 2>`。每多一段带音轨的参考视频，声样再顺延一位。
+
+**种子相同，为什么结果不一样？**
+
+Tela 命令行会把种子 0 换成随机种子，涉及 Viggle Remake、RefVSR Video、Dub Video、Ideogram、Tela Render，以及没有常驻进程时的多数 H3 Image 渲染。这些节点请填 1 或更大的数。视频采样节点中，0 就是一个普通的固定种子。如果其他种子也无法重现，请把 [Tela Tuning Settings](#性能与精度调优) 的 **QKV Chunk** 设为 Custom，否则 Tela 会按空闲显存选择分块大小。
 
 **更新插件后，为什么 Tela 版本没变？**
 

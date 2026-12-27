@@ -62,6 +62,18 @@ function setupPins(node) {
         });
         refresh();
     }
+    // API imports set each widget via its callback, bypassing onConfigure.
+    const dataCallback = data.callback, knotsCallback = knots.callback;
+    data.callback = function (...args) {
+        const result = dataCallback?.apply(this, args);
+        if (data.hidden) restore(); // The visible text field of a long list is edited by hand.
+        return result;
+    };
+    knots.callback = function (...args) {
+        const result = knotsCallback?.apply(this, args);
+        if (knots.value) knots.hidden = false;
+        return result;
+    };
     const configure = node.onConfigure;
     node.onConfigure = function (...args) {
         const result = configure?.apply(this, args);

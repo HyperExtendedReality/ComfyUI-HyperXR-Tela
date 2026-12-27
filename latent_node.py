@@ -21,7 +21,7 @@ from .backend import (
 )
 from .install import runtime_features
 from .latent_worker import (
-    NATIVE_TAEH3, PIKA_KNOTS, PREVIEW_DEFAULTS, TAEH3_NAME, UPGRADE_TELA_HINT, uses_refine_modifiers,
+    NATIVE_TAEH3, NATIVE_TAEH3_AUTO, PIKA_KNOTS, PREVIEW_DEFAULTS, TAEH3_NAME, UPGRADE_TELA_HINT, uses_refine_modifiers,
 )
 from .lora_modes import lora_arguments
 from .nodes import (
@@ -165,7 +165,7 @@ def prepare_live_preview(executable, preview_file, preview_settings):
     preview = None
     preview_media = None
     settings = {**PREVIEW_DEFAULTS, **(preview_settings or {})}
-    if preview_file is not None and settings["decoder"] == NATIVE_TAEH3:
+    if preview_file is not None and settings["decoder"] in (NATIVE_TAEH3, NATIVE_TAEH3_AUTO):
         stat = executable.stat()
         identity = manual_runtime_identity(executable, stat.st_mtime_ns, stat.st_size)
         if "native_preview" not in runtime_features(*identity):
@@ -237,6 +237,9 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         if uses_refine_modifiers(native_upscale) and "latent_refine_modifiers" not in features:
             raise ValueError("Same-size refine, refine_steps and refine_sampler require Tela v0.5.26 or newer. "
                              "Use Update Tela → Import archive, or select a compatible local runtime.")
+        # v0.5.20 drops the mask in the second pass without a word. The first version that keeps it brought RefVSR.
+        if canvas is not None and "refvsr" not in features:
+            raise ValueError(f"H3 Canvas with Native Upscale requires a mask and Tela v0.5.24 or newer. {UPGRADE_TELA_HINT}")
     if extend and "extend" not in executable_features(executable):
         raise ValueError(f"Tela Extend Settings requires Tela v0.5.22 or newer. {UPGRADE_TELA_HINT}")
     if controlnet and "controlnet" not in executable_features(executable):
@@ -372,7 +375,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     "sample_rate": int(data["audio_rate"]),
                 }
                 if canvas is not None:
-                    preview_frames = read_canvas_rgb(output.with_suffix(".rgb"), canvas)
+                    preview_frames = read_canvas_rgb(output.with_suffix(".rgb"), canvas, data["size"].tolist())
                 else:
                     preview_frames = torch.from_numpy(data["frames"]).float().div_(255) if preview else None
             return latent, audio, preview_frames
@@ -385,8 +388,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             progress_file.unlink(missing_ok=True)
 
 
-def read_canvas_rgb(path, canvas):
-    width, height, frames = canvas.size
+def read_canvas_rgb(path, canvas, size):
+    width, height, frames = size
     frame_bytes = height * width * 3
     if path.stat().st_size != frames * frame_bytes:
         raise RuntimeError("Incomplete H3 Canvas RGB frame buffer.")

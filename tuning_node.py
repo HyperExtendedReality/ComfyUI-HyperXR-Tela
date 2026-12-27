@@ -30,7 +30,8 @@ class TelaTuningSettings(io.ComfyNode):
                                  tooltip="Rows per chunk, a multiple of 64. Smaller chunks lower the VRAM peak on long "
                                          "clips."),
                 ]),
-            ], tooltip="Tela's --qkv-chunk. auto lets Tela choose the chunk size, off runs the projection in one piece."),
+            ], tooltip="Tela's --qkv-chunk. auto lets Tela choose the chunk size, off runs the projection in one piece. "
+                       "Tela chooses by free VRAM and the size changes the picture, so set Custom for repeatable frames."),
             io.DynamicCombo.Input("spark_tuning", display_name="Spark Tuning", optional=True, options=[
                 io.DynamicCombo.Option("default", []),
                 io.DynamicCombo.Option("Custom", [
@@ -47,7 +48,8 @@ class TelaTuningSettings(io.ComfyNode):
                                          "threshold, but very small clips still run dense)."),
                 ]),
             ], tooltip="Tela's --spark-topk, --spark-warmup and --spark-min-rows for Attention spark. Custom sends all "
-                       "three values; Tela then also applies the warmup to RefVSR refinement."),
+                       "three values; Tela then also applies the warmup to the second pass of M+N and RefVSR. Set "
+                       "Stage 2 Spark Warmup to Custom 0 to skip it there (Tela v0.6.1+)."),
             io.DynamicCombo.Input("reuse", display_name="Block Reuse", optional=True, options=[
                 io.DynamicCombo.Option("default", []),
                 io.DynamicCombo.Option("on", [
@@ -68,8 +70,12 @@ class TelaTuningSettings(io.ComfyNode):
             io.Combo.Input("attention_precision", display_name="Attention Precision", options=list(ATTENTION_PRECISIONS),
                            default="default", optional=True,
                            tooltip="Tela defaults to fp8 or int8 for your GPU. fp4 requires Blackwell and Tela v0.5.1+. "
+                                   "In one contributor's RTX 5080 test (Tela v0.6.1, 960×544, 124 frames), fp4 sampled "
+                                   "about 12% faster than fp8 and looked slightly softer. Results vary. "
                                    "f16 sets --quant attn-dense=f16 for dense attention only. It leaves Spark unchanged.\n"
                                    "Tela 默认按显卡选择 fp8 或 int8。fp4 需要 Blackwell 显卡和 Tela v0.5.1 及以上版本。"
+                                   "贡献者在 RTX 5080 上测试（Tela v0.6.1、960×544、124 帧）时，fp4 比 fp8 采样快约 12%，"
+                                   "画面略微偏软。实际表现因配置而异。"
                                    "f16 仅设置 Dense 注意力精度，不改变 Spark 设置。"),
             io.Combo.Input("decoder_precision", display_name="Video Decoder Precision", options=list(DECODER_PRECISIONS),
                            default="default", optional=True,
@@ -100,7 +106,9 @@ class TelaTuningSettings(io.ComfyNode):
                 ]),
             ], tooltip="Tela's --ref-tokens. With a guide video, codec prunes the tokens of the video and of the "
                        "reference pictures, pcrg those of the video only. codec needs the CodecOPSD LoRA with Apply Mode "
-                       "ref, pcrg needs no LoRA. Tela rejects pruning in windowed renders. Refinement does not use it."),
+                       "ref, pcrg needs no LoRA. Tela rejects pruning in windowed renders. Refinement does not use it. "
+                       "In Tela v0.6.1, codec also prunes reference pictures without a guide video, but not in windows. "
+                       "Drop applies to the video only."),
             io.Combo.Input("ref_cache", display_name="Reference Cache", options=list(REF_CACHE_MODES), default="default",
                            optional=True,
                            tooltip="Tela's --ref-cache (Tela v0.5.1+): caches the reference tokens across steps. auto lets "

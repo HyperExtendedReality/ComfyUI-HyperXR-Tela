@@ -1,5 +1,6 @@
 """Single-segment ABI. No storyboard, project storage or asset-library dependency."""
 
+import asyncio
 import logging
 import subprocess
 
@@ -420,7 +421,7 @@ class TelaSegmentSamplerV1(TelaRuntimeNode):
         )
 
     @classmethod
-    def validate_inputs(cls, continuation_mode="video_only", start_from="empty latent"):
+    async def validate_inputs(cls, continuation_mode="video_only", start_from="empty latent"):
         # Linked combo values are None until upstream settings have executed.
         # sample_segment checks the resolved values before entering either pass.
         if continuation_mode is not None and continuation_mode not in CONTINUATION_MODES:
@@ -429,7 +430,8 @@ class TelaSegmentSamplerV1(TelaRuntimeNode):
             return "Unknown start_from."
         if start_from == "empty latent" and continuation_mode in ("audio_video", "audio_only"):
             try:
-                audio_continuation_path()
+                # Tela's first start can take seconds. ComfyUI's web server keeps answering meanwhile.
+                await asyncio.to_thread(audio_continuation_path)
             except (OSError, ValueError, RuntimeError) as error:
                 return str(error)
         return True

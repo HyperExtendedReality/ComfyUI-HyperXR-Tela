@@ -451,10 +451,7 @@ def require_approved_executable(executable, releases):
 @lru_cache(maxsize=16)
 def manual_runtime_identity(executable, _mtime_ns, _size):
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    identity = read_cli_identity(executable, tela_subprocess_env(executable), flags)
-    if identity is None:
-        raise RuntimeError(f"Could not verify the version of the manually installed Tela executable: {executable}")
-    return identity
+    return read_cli_identity(executable, tela_subprocess_env(executable), flags)
 
 
 def executable_features(executable):
@@ -602,20 +599,26 @@ def probe_tela_runtime(executable: Path):
 
 
 def read_cli_version(executable, abi, env, flags):
-    identity = read_cli_identity(executable, env, flags)
-    return identity[0] if identity and identity[1] == abi else None
+    try:
+        version, reported = read_cli_identity(executable, env, flags)
+    except RuntimeError:
+        return None
+    return version if reported == abi else None
 
 
 def read_cli_identity(executable, env, flags):
     try:
         result = subprocess.run([str(executable), "--version"], capture_output=True, encoding="utf-8",
-                                errors="replace", timeout=3, env=env, creationflags=flags)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+                                errors="replace", timeout=15, env=env, creationflags=flags)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"Tela did not report its version within 15 seconds: {executable}") from error
+    except OSError as error:
+        raise RuntimeError(f"Could not start Tela at {executable}: {error}") from error
     version = re.fullmatch(r"sfumato tela (\S+) \(abi v(\d+)\)", result.stdout.strip())
-    if not result.returncode and version:
-        return version[1], int(version[2])
-    return None
+    if result.returncode or not version:
+        detail = result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
+        raise RuntimeError(f"Could not verify the version of Tela at {executable}: {detail[:500]}")
+    return version[1], int(version[2])
 
 
 def read_doctor_text(command, env, flags):

@@ -4,12 +4,12 @@ from comfy_api.latest import io
 
 from .ideogram_node import TelaIdeogramImage
 from .image_node import TelaImage
-from .nodes import TelaRuntimeNode, plato_key_input
+from .nodes import TelaRuntimeNode, plato_key_input, seed_input
 from .sampler_node import effective_vram_budget
 from .sampler_v2 import TelaOptions, settings_schema
 from .refine_request import validate_sigmas
 from .upscaler import TelaImageUpscaler, TelaVideoUpscaler, settings_inputs, upscale_values
-from .viggle_node import TelaViggleRemake
+from .viggle_node import KEYFRAME_UNTIL, TelaViggleRemake
 
 
 class MediaOptions(io.ComfyNode):
@@ -58,7 +58,7 @@ class TelaViggleOptions(MediaOptions):
     description = ("Choose the Viggle Remake model files, Swap or Edit, picture pins and an optional schedule. "
                    "Connect options to Tela Viggle Remake V2.")
     source = TelaViggleRemake
-    fields = {"checkpoint", "text_encoder", "video_vae", "audio_vae", "task_type", "pins", "knots"}
+    fields = {"checkpoint", "text_encoder", "video_vae", "audio_vae", "task_type", "pins", "knots", "keyframe_until"}
 
     @classmethod
     def define_schema(cls):
@@ -71,6 +71,12 @@ class TelaViggleOptions(MediaOptions):
             io.String.Input("knots", optional=True, default="", advanced=True, display_name="Legacy Knots"),
         ], extra_inputs=[
             io.Sigmas.Input("sigmas", optional=True, tooltip="Overrides the default schedule for Swap or Edit."),
+            io.Float.Input("keyframe_until", display_name="Keyframe Until", default=KEYFRAME_UNTIL, min=0., max=1., step=.01,
+                           optional=True, advanced=True, socketless=True,
+                           tooltip="Pins act while sigma is at or above this value. 0.9 is the default for Viggle in Tela, "
+                                   "0 keeps the pins in every step. Pins need 0 when Tela renders in several windows. "
+                                   "sigma 不低于此值时钉帧才起作用。0.9 是 Tela 的 Viggle 默认值，填 0 则每一步都起作用。"
+                                   "Tela 分成多个窗口渲染时，用了钉帧就必须填 0。"),
         ])
 
     @classmethod
@@ -159,7 +165,7 @@ class TelaIdeogramCanvasV2(TelaIdeogramImageV2):
                 io.String.Input("prompt", multiline=True),
                 io.Float.Input("denoise", default=0.7, min=0.01, max=1.0, step=0.01),
                 io.Int.Input("steps", default=0, min=0, max=1000, display_name="Steps (0 = Default)"),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                seed_input(),
                 io.Combo.Input("diff_diffusion", options=["auto", "on", "off"]),
                 io.Boolean.Input("facefix", default=False, tooltip="Use Tela's masked face crop and blend."),
                 io.Boolean.Input("invert", default=False, display_name="Invert Mask"),

@@ -163,7 +163,7 @@ def settings_inputs(*, numeric=False):
                        display_name="VAE / Flash Decoder", tooltip="Tela default omits the decoder path."),
         field("scale", "Factor, e.g. 2 or 4. Match the RelayVSR model."),
         io.Combo.Input("quant", options=["default", "auto", "int8", "bf16"]),
-        field("seed", "Upscaler seed, including 0."),
+        field("seed", "Upscaler seed, including 0. Without one, Tela uses a new random seed each time."),
         io.DynamicCombo.Input("family", options=[
             io.DynamicCombo.Option("RelayVSR", [
                 field("detail", "Flash residual detail from 0 to 1."),

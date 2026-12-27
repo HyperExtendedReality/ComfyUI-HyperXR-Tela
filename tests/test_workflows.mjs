@@ -928,8 +928,9 @@ for (const file of graphs) {
     extension.beforeConfigureGraph(graph);
     for (const node of graph.nodes) {
         if (node.type === "MieTelaAddLoRA") {
-            assert.equal(node.widgets_values[2], "auto", file);
-            assert.equal(node.widgets_values_named.apply_mode, "auto", file);
+            const mode = node.widgets_values[0].includes("fl2v_turbo") ? "branch" : "auto";
+            assert.equal(node.widgets_values[2], mode, file);
+            assert.equal(node.widgets_values_named.apply_mode, mode, file);
         }
         if (node.type === "MieTelaRuntimeSettingsV2") {
             assert.deepEqual(node.widgets_values, Object.values(node.widgets_values_named), file);
@@ -1186,6 +1187,36 @@ mods.inputs = [];
 mods.edit("refmod", "none");
 assert.equal(mods.get("refmod_summary"), undefined);
 assert.equal(mods.get("extra_refmods").value, "[]");
+{
+    let pins;
+    runInNewContext(read("../js/viggle_pins.js").replace(/^import .*;$/gm, ""),
+                    { app: { registerExtension(ext) { pins = ext; } } });
+    class ViggleNode extends LoRANode {
+        widgets = [{ name: "pins", value: "" }, { name: "knots", value: "" }];
+    }
+    ViggleNode.prototype.onNodeCreated = undefined;
+    pins.beforeRegisterNodeDef(ViggleNode, { name: "MieTelaViggleOptions" });
+    const node = new ViggleNode();
+    node.onNodeCreated();
+    const shown = () => node.widgets.filter(w => !w.hidden).map(w => [w.name, w.value]);
+    assert.deepEqual(shown(), [["Picture Count", 0]]);
+    node.edit("pins", "0,none,24"); // API import
+    assert.deepEqual(shown(), [["Picture Count", 3], ["Pin Picture 1", true], ["Frame 1", 0], ["Pin Picture 2", false],
+                               ["Pin Picture 3", true], ["Frame 3", 24]]);
+    node.edit("Frame 3", 40);
+    assert.equal(node.get("pins").value, "0,none,40");
+    node.edit("knots", "1,0.5,0");
+    assert.equal(node.get("knots").hidden, false);
+    node.edit("knots", ""); // An emptied field stays until the workflow is loaded again.
+    assert.equal(node.get("knots").hidden, false);
+    const long = Array(150).fill("none").join(",");
+    node.edit("pins", long);
+    assert.deepEqual(shown(), [["pins", long]]);
+    node.edit("pins", "7"); // typed into the text field
+    assert.deepEqual(shown(), [["pins", "7"]]);
+    node.onConfigure();
+    assert.deepEqual(shown(), [["Picture Count", 1], ["Pin Picture 1", true], ["Frame 1", 7]]);
+}
 const ref = JSON.parse(read("../example_workflows/Tela Ref2VA Sampler V2.json"));
 const adapters = ref.nodes.filter(n => n.type === "MieTelaAddLoRA");
 assert.equal(adapters.length, 1);

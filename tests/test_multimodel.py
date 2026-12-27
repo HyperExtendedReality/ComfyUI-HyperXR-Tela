@@ -42,10 +42,11 @@ class FamilyTests(unittest.TestCase):
                 size = next(p for p in inputs if p.id == "size_mode")
                 self.assertEqual(size["options"], ["custom", "match first picture"])
                 self.assertTrue({"width", "height"} <= remaining)
+            expected = {p.id for p in render.source.define_schema().inputs} - {"vram_budget"}
             if render is v2.TelaViggleRemakeV2:
                 self.assertTrue(next(p for p in config.inputs if p.id == "sigmas")["optional"])
+                expected.add("keyframe_until")
             self.assertFalse(fields & remaining)
-            expected = {p.id for p in render.source.define_schema().inputs} - {"vram_budget"}
             if render is v2.TelaH3ImageV2:
                 expected.update(("plato_key", "canvas"))
                 self.assertEqual(inputs[-1].id, "canvas")
@@ -196,6 +197,13 @@ class FamilyTests(unittest.TestCase):
                     prompt="edit", size_mode="custom", width=0, height=512, steps=12, seed=0)
             allocate.assert_not_called()
 
+    def test_ideogram_size_boxes_offer_multiples_of_16(self):
+        for cls in (ideogram.TelaIdeogramImage, v2.TelaIdeogramImageV2):
+            fields = {item.id: item for item in cls.define_schema().inputs}
+            for name in ("width", "height"):
+                self.assertEqual([fields[name][key] % 16 for key in ("min", "step", "default")], [0, 0, 0])
+                self.assertLessEqual(fields[name]["min"], 1)  # "Match first picture" ignores the size, saved prompts can hold 1.
+
     def test_family_round_trip_and_windows_spec(self):
         opts = {"family": "RelayVSR", "interval": "15", "detail": 0, "batch": 0, "overlap": "0",
                 "color_fix": "off", "noise": 0, "tile": "0", "tile_overlap": "0"}
@@ -268,6 +276,10 @@ class FamilyTests(unittest.TestCase):
                     pcm = torch.cat([torch.from_numpy(frame.to_ndarray()) for frame in clip.decode(audio=0)], dim=-1)
                     # The samples of all channels are interleaved.
                     self.assertTrue(torch.equal(pcm.reshape(3200, -1).T, sound["waveform"][0]))
+        data.audio = dict(waveform=torch.zeros(1, 2, 0), sample_rate=48000)
+        media._components_to_file(data, path)
+        with av.open(str(path)) as clip:
+            self.assertFalse(clip.streams.audio)
 
     def test_viggle_size_widgets(self):
         for cls in (viggle.TelaViggleRemake, v2.TelaViggleRemakeV2):
@@ -362,6 +374,29 @@ class FamilyTests(unittest.TestCase):
                     run_node(**new)
                     args = run.call_args.args[1]
                     self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--guide-megapixels"], sent)
+
+    def test_viggle_keyframe_until_reaches_tela_only_when_changed(self):
+        # Saved workflows list widget values by position, so the new control goes last.
+        *old, control = v2.TelaViggleOptions.define_schema().inputs
+        self.assertEqual([item.id for item in old], ["checkpoint", "text_encoder", "video_vae", "audio_vae", "task_type",
+                                                     "pins", "knots", "options", "sigmas"])
+        self.assertEqual(control.id, "keyframe_until")
+        self.assertEqual([control[key] for key in ("default", "optional", "socketless", "advanced")], [0.9, True, True, True])
+        weights = dict(checkpoint="c", text_encoder="te", video_vae="v", audio_vae="a", task_type="swap", pins="", knots="")
+        commands = []
+        for new, sent in (({}, []), ({"keyframe_until": 0.9}, []), ({"keyframe_until": 0.0}, ["0"]),
+                          ({"keyframe_until": 0.5}, ["0.5"])):
+            options = v2.TelaViggleOptions.execute(**weights, **new).args[0]
+            with (self.subTest(new), patch.object(viggle, "allocate_comfy_task_directory", return_value=self.task),
+                  patch.object(viggle, "upright_video_source", return_value="source.mp4"),
+                  patch.object(viggle, "write_prompt", return_value="@prompt"),
+                  patch.object(viggle, "video_output"), patch.object(viggle, "run_cli") as run):
+                v2.TelaViggleRemakeV2.execute(options, video=None, size_mode="Tela Default", frames=0, prompt="swap", seed=42)
+                args = run.call_args.args[1]
+                self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--keyframe-until"], sent)
+                commands.append(args)
+        self.assertEqual(commands[0], commands[1])
+        self.assertEqual(len(commands[2]), len(commands[0]) + 2)
 
     def test_cli_render_nodes_forward_the_vram_handoff(self):
         refvsr = load_plugin_module("refvsr_node")

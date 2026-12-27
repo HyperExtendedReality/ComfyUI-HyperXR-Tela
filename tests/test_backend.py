@@ -199,6 +199,27 @@ class RuntimeProbeTest(unittest.TestCase):
         self.assertEqual(calls.call_args_list[0].args[0], [str(executable), "doctor", "--json"])
         self.assertEqual(calls.call_args_list[2].args[0], [str(executable), "--version"])
 
+    def test_version_check_says_why_tela_did_not_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            executable = pathlib.Path(folder) / "tela.exe"
+            executable.write_bytes(b"not a program")
+            with self.assertRaisesRegex(RuntimeError, "Could not start Tela at .*tela.exe: ") as caught:
+                backend.manual_runtime_identity(executable, 0, 0)
+            self.assertIn(str(caught.exception.__cause__), str(caught.exception))
+        for outcome, message in ((subprocess.TimeoutExpired("tela", 15), "15 seconds"),
+                                 (Mock(returncode=1, stdout="", stderr="a library is missing"), "a library is missing"),
+                                 (Mock(returncode=3221225781, stdout="", stderr=""), "exit code 3221225781"),
+                                 (Mock(returncode=0, stdout="another program", stderr=""), "another program")):
+            with self.subTest(message), patch.object(backend.subprocess, "run", side_effect=[outcome]):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    backend.manual_runtime_identity(executable, 0, 0)
+        # The next try starts Tela again, and Check Runtime does without the version.
+        started = Mock(returncode=0, stdout="sfumato tela 0.6.1 (abi v5)")
+        with patch.object(backend.subprocess, "run", return_value=started):
+            self.assertEqual(backend.manual_runtime_identity(executable, 0, 0), ("0.6.1", 5))
+        with patch.object(backend.subprocess, "run", side_effect=OSError("blocked")):
+            self.assertIsNone(backend.read_cli_version(executable, 5, None, 0))
+
     def test_reports_cli_library_abi_mismatch(self):
         with (patch.object(backend, "find_h3_library", return_value=pathlib.Path("h3.dll")),
               patch.object(backend.subprocess, "run", side_effect=[

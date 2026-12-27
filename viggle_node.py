@@ -9,9 +9,10 @@ from .cli_media import (
     keep_comfy_models, pictures_input, run_cli, runtime_args, upright_video_source, video_output, weight_input,
     weight_path, write_pictures, write_prompt,
 )
-from .nodes import TelaRuntimeNode
+from .nodes import TelaRuntimeNode, seed_input
 
 EDIT_KNOTS = "1.0,0.983607,0.96,0.923077,0.857143,0.705882,0.0"
+KEYFRAME_UNTIL = 0.9  # The value in Tela's preset viggle-remake.
 
 
 def viggle_size_inputs():
@@ -56,7 +57,8 @@ def viggle_size(video, size_mode):
 
 
 def viggle_args(checkpoint, text_encoder, video_vae, audio_vae, task_type, source, pictures,
-                prompt, size, frames, seed, pins, knots, vram_budget, guide_megapixels=0.0):
+                prompt, size, frames, seed, pins, knots, vram_budget, guide_megapixels=0.0,
+                keyframe_until=KEYFRAME_UNTIL):
     args = ["--preset", "viggle-remake", "--checkpoint", str(checkpoint),
             "--text-encoder", str(text_encoder), "--video-vae", str(video_vae),
             "--video-vae-decode", str(video_vae), "--audio-vae", str(audio_vae),
@@ -68,6 +70,8 @@ def viggle_args(checkpoint, text_encoder, video_vae, audio_vae, task_type, sourc
         args.extend(["--frames", str(frames)])
     if guide_megapixels:
         args.extend(["--guide-megapixels", f"{guide_megapixels:g}"])
+    if keyframe_until != KEYFRAME_UNTIL:
+        args.extend(["--keyframe-until", f"{keyframe_until:g}"])
     for key, value in (("--size", size), ("--pins", pins), ("--vram-budget", vram_budget)):
         if value.strip():
             args.extend([key, value.strip()])
@@ -98,7 +102,7 @@ class TelaViggleRemake(TelaRuntimeNode):
                 io.Int.Input("frames", default=0, min=0, max=1000000, display_name="Frames (0 = Default)",
                              tooltip="0 uses the whole source video at 24 fps, shortened to 17 × n + 5 frames. "
                                      "填 0 时使用整段源视频，按 24 fps 计，并缩短到 17 × n + 5 帧。"),
-                io.Int.Input("seed", default=42, min=0, max=0xFFFFFFFFFFFFFFFF, control_after_generate=True),
+                seed_input(),
                 io.String.Input("pins", default="", tooltip="Picture order only, e.g. none,0. 按参考图片顺序指定帧号。"),
                 io.String.Input("knots", default="", tooltip="Override the task schedule with comma-separated sigmas.",
                                 advanced=True),
@@ -111,7 +115,8 @@ class TelaViggleRemake(TelaRuntimeNode):
     @classmethod
     def execute(cls, video, checkpoint, text_encoder, video_vae, audio_vae, task_type, prompt,
                 frames, seed, pins, knots, vram_budget, reference_images=None, runtime_options=None,
-                size="", size_mode=None, megapixels=0.5, width=960, height=544, guide_megapixels=0.0):
+                size="", size_mode=None, megapixels=0.5, width=960, height=544, guide_megapixels=0.0,
+                keyframe_until=KEYFRAME_UNTIL):
         # An externally wired size or an old API value must still reach Tela verbatim.
         match_source = False
         if not size.strip() and size_mode is not None:
@@ -128,7 +133,7 @@ class TelaViggleRemake(TelaRuntimeNode):
                 size = viggle_size(InputImpl.VideoFromFile(str(source)), size_mode)
             args = viggle_args(*weights, task_type, source, write_pictures(reference_images, work),
                                write_prompt(work, prompt), size, frames, seed, pins, knots, vram_budget,
-                               guide_megapixels)
+                               guide_megapixels, keyframe_until)
             args.extend(runtime_args(runtime_options, h3=True, work=work, frames=frames))
             output = run_cli(task, args, "remake.mp4", vram_budget=vram_budget,
                              keep_comfy_models=keep_comfy_models(runtime_options))
