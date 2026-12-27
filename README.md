@@ -4,7 +4,7 @@
 
 [Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**Plugin version 0.28.0** · 2026-12-26
+**Plugin version 0.28.1** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,6 +33,21 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ## Release history
 
+### Changes in 0.28.1 · H3 memory, RefVSR and audio continuation
+
+Update the plugin and restart ComfyUI. Saved workflows keep their existing connections and settings. Tela v0.6.1 remains the recommended runtime.
+
+- **One Shot and model residency** now work together on repeated renders. If Tela released the model during decoding, changing the seed and running again reloads it as needed.
+- **VRAM cleanup** now catches text encoders that ComfyUI has stopped tracking but Python has yet to release. This reduces the risk of running out of VRAM when switching to H3.
+- **Tela RefVSR Video** now passes the Plato Key selected in **Tela H3 Models**. Set it to `none` with the H3 32B encoder. If you relied on the default checkpoint to add Pika LoRA and Spark automatically, select them explicitly.
+- **Tela Segment Sampler** checks the audio tail after a cut, join or soundtrack change. When a continuation needs PCM and the original waveform cannot be verified, it decodes the current audio latent. This can add an Audio VAE decode for older archives. [Segment API](SEGMENT_API.md)
+- **Windows paths** with Chinese or accented characters now work for RefMods and model files loaded through the unified Tela library.
+
+Thanks to [@chobitsnerv](https://github.com/chobitsnerv) for [PR #80](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/80).
+
+<details>
+<summary>Earlier releases · 0.28.0 through 0.18.0</summary>
+
 ### Changes in 0.28.0 · Tela v0.6.1, Spark warmup and Prefix Noise
 
 Update the plugin and restart ComfyUI. Existing installations keep their current runtime. To use Stage 2 Spark Warmup and Prefix Noise, upgrade to v0.6.1 through **Tela Check Runtime → Update Tela**.
@@ -44,9 +59,6 @@ Update the plugin and restart ComfyUI. Existing installations keep their current
 
 - **Vertical phone videos are no longer scrambled.** Phones often store them sideways with a 90° or 270° rotation tag. **Viggle Remake**, **RefVSR Video**, **Video Upscaler**, **Create RefMod**, **H3 Canvas** and the legacy **Tela Render** now give Tela a temporary upright copy. It is lossless and covers the whole clip, about 1 to 4 GB per minute of 1080p at 30 fps, so trim long clips first. Recreate RefMods that earlier versions made from such clips.
 - **H3 Canvas** and **Tela Face Detection** now read a directly connected VIDEO the way a player shows it, including clips tagged with 180°. **Tela Face Blend** uses the same picture. Masks made from the upright frames now fit. Saved workflows open unchanged. If yours rotates the mask or the result, or swaps the latent's width and height, to work around this, undo that.
-
-<details>
-<summary>Earlier releases · 0.27.0 through 0.18.0</summary>
 
 ### Changes in 0.27.0 · Multiple reference videos, voices and model residency
 

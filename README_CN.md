@@ -4,7 +4,7 @@
 
 [Tela 官方项目](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**插件版本 0.28.0** · 2026-12-26
+**插件版本 0.28.1** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,6 +33,21 @@
 
 ## 更新历史
 
+### 0.28.1 更新 · H3 显存回收、RefVSR 与音频续接修复
+
+更新插件后重启 ComfyUI 即可。旧工作流的连线和控件设置保持不变，推荐运行时仍为 Tela v0.6.1。
+
+- **One Shot 与模型常驻** 可以同时用于连续生成。即使 Tela 在解码时释放了模型，换种子再次运行时也会按需重新加载。
+- **显存回收** 现在会处理已从 ComfyUI 模型列表移除、但仍被 Python 循环引用的文本编码器，降低从其他工作流切换到 H3 时显存不足的风险。
+- **Tela RefVSR Video** 现在会传递 **Tela H3 Models** 选定的 Plato Key。使用 H3 32B 文本编码器时请选择 `none`。如果旧工作流依赖默认模型自动附加的 Pika LoRA 和 Spark，请手动选择这两项。
+- **Tela Segment Sampler** 会核对剪短、拼接或换音后的片尾音频。需要 PCM 续接时，若无法确认原始波形与当前片尾一致，就从当前音频 latent 重新解码。旧存档可能因此多一次 Audio VAE 解码。[单段接口说明](SEGMENT_API.md)
+- **Windows 中文路径** 修复了通过 Tela 统一动态库加载 RefMod 和模型时，文件名或目录含中文、重音字母可能报错的问题。
+
+感谢 [@chobitsnerv](https://github.com/chobitsnerv) 提交 [PR #80](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/80)。
+
+<details>
+<summary>历史更新记录 · 0.28.0 至 0.18.0</summary>
+
 ### 0.28.0 更新 · Tela v0.6.1、二阶段 Spark 预热与视频历史加噪
 
 更新插件并重启 ComfyUI，已有安装会保留当前运行时。要使用新增的预热和加噪选项，请通过 **Tela Check Runtime → Update Tela** 升级至 v0.6.1。
@@ -44,9 +59,6 @@
 
 - **修复手机竖拍视频画面错乱**。这类视频通常横着存储，另带 90° 或 270° 的旋转标记。**Viggle Remake**、**RefVSR Video**、**Video Upscaler**、**Create RefMod**、**H3 Canvas** 和旧版 **Tela Render** 现在会把转正的无损临时副本交给 Tela。副本包含整段视频，1080p、30 fps 每分钟约占 1–4 GB，较长的视频建议先剪短。旧版本用这类视频做的 RefMod 需要重新制作。
 - **H3 Canvas** 和 **Tela Face Detection** 直接接入 VIDEO 时，改为按播放器显示的方向读取，包括带 180° 标记的视频。**Tela Face Blend** 使用同样的画面。按显示画面做的遮罩现在能对上。已有工作流照常打开。如果之前为此旋转过遮罩或成片，或对调过 latent 的宽高，请改回来。
-
-<details>
-<summary>历史更新记录 · 0.27.0 至 0.18.0</summary>
 
 ### 0.27.0 更新 · 多视频参考、独立声样与模型常驻
 
