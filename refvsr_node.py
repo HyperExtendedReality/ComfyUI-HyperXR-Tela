@@ -98,8 +98,11 @@ class TelaRefVSRVideo(TelaRuntimeNode):
                     "--audio-vae", str(weight_path("vae", model["audio_vae"])),
                     "--canvas", str(upright_video_source(video, work)), "--prompt", write_prompt(work, prompt),
                     "--seed", str(seed), "--vram-budget", budget, "--latent-upscaler", latent_upscaler_argument(spec)]
-            for item in lora_arguments(checkpoint, model.get("lora_stack") or ()):
+            # "none" first: with the checkpoint of its default preset, Tela would add the LoRA and Spark of that preset.
+            for item in ("none", *lora_arguments(checkpoint, model.get("lora_stack") or ())):
                 args.extend(["--lora", item])
+            if model.get("plato_key"):
+                args.extend(["--plato-key", str(weight_path("plato_keys", model["plato_key"]))])
             for pic in write_pictures(reference_images, work):
                 args.extend(["--ref", str(pic)])
             args.extend(runtime_args(settings, h3=True, work=work))

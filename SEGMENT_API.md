@@ -59,7 +59,9 @@ Tela v0.5.20、v0.5.22 或更新版本的单次续接使用 `audio=generate` 和
 
 **旧版编号（省略 `include_guide_audio`）。** 原生生成和支持多声样的 Replay 共用编号规则。按插口顺序跳过未接入的声样。仅一份独立声样会替代视频伴音，使用 `<Audio 1>`。若有两份及以上独立声样且参考视频带伴音，伴音占 `<Audio 1>`，第一份声样从 `<Audio 2>` 开始。没有视频伴音时，声样从 `<Audio 1>` 开始。历史音轨不占参考编号。旧版若为 Replay 单独减过一，请移除该偏移。普通独立二采同样接受多份独立声样，编号规则相同。
 
-Tela v0.5.19 使用普通渲染的局部音频锁定。39 帧对应 1.625 秒、65 个音频时间步、12 个视频时间步。先传入前一段最后 52,000 个 32 kHz 采样点并指定 `audio=forced:0ms-1625ms`，取回整段 PCM。音画续接再按视频遮罩回放，保留这条 PCM。直接连接时 AV 的内部元数据可复用原波形。仅保存两路张量的旧存档会先用 Audio VAE 解码，波形可能有损。B 段不能同时使用 Keep Audio 或额外独立音频参考。音画续接指定不同的 `continuation_model` 时，即使使用 v0.5.20、v0.5.22 或更新版本也保留此路径，确保两套模型分别生效。
+Tela v0.5.19 使用普通渲染的局部音频锁定。39 帧对应 1.625 秒、65 个音频时间步、12 个视频时间步。先传入前一段最后 52,000 个 32 kHz 采样点并指定 `audio=forced:0ms-1625ms`，取回整段 PCM。音画续接再按视频遮罩回放，保留这条 PCM。B 段不能同时使用 Keep Audio 或额外独立音频参考。音画续接指定不同的 `continuation_model` 或使用动态漂移控制时，即使使用 v0.5.20、v0.5.22 或更新版本也保留此路径。
+
+仅在需要 PCM 历史的路径上，Segment Sampler 才会检查原始波形和音频 latent 快照。直接接线或只剪去开头时，只要保留的历史与快照尾部一致且波形长度匹配，就能复用原声。剪掉结尾、追加或替换声音、原地修改历史，或旧存档缺少快照时，节点会用 Audio VAE 解码当前音频 latent，波形可能略有差异。常规音频 Replay 直接使用当前 latent，不增加解码。
 
 首段和硬切不传 previous，history_frames 为 0，模式保持默认。二采传原始音轨和本段放大 AV，沿用一采的续接模式。`audio_only` 直接细化当前段画面，组装时画面单独解码，裁掉本段开头的重叠时长后硬切。其余续接模式只锁定画面前缀，可以按时间轴拼接去重后的视频 latent。音频按同一剪点去重。90 帧接 90 帧、重叠 39 帧应交付 141 帧。
 
@@ -101,10 +103,12 @@ second = graph.node("MieTelaSegmentSamplerV1", "refine_A",
 |---:|---|---|
 | 0 | `video_latent` | LATENT 的 samples 为 `[1,24,T,H/16,W/16]`。原始帧数 F，`T = 2 + 5 × ((F - 5) // 17)`。 |
 | 1 | `audio` | 未裁切 AUDIO，含 `waveform [1,C,N]` 和整数 `sample_rate`。二采传入 original_audio 时原样返回。 |
-| 2 | `av_latent` | LATENT 的 samples 为 ComfyUI NestedTensor，依次为视频张量和 `[1,32,2,F*5//3]` 音频张量。视频和 0 号输出共享数据。 |
+| 2 | `av_latent` | LATENT 的 samples 为 ComfyUI NestedTensor，依次为视频张量和 `[1,32,2,round(F*5/3)]` 音频张量。视频和 0 号输出共享数据。 |
 | 3 | `render_calls` | 本次结果创建时的采样调用数，denoise 为 0 且无自定义 sigmas 时为 0。ComfyUI 命中缓存后会复用旧值，本次新增调用数须结合执行事件判断。 |
 
 检查点保存未裁切的两路张量、原始 PCM 和采样率。可从 `av_latent["samples"].tensors` 分取两路，恢复时用 `{"samples": NestedTensor((video, audio_latent))}`。同时记录帧数、画布、历史、模型与素材指纹。不要把重叠头部、已裁切音轨或前段遮罩重复带入下一阶段。
+
+调度器若要在恢复后复用原声，请在加载**同一份未剪辑存档**时，将 `_mie_tela_pcm` 设为原始 AUDIO 字典，并将 `_mie_tela_pcm_latent` 设为 `audio_latent.detach().clone()`。无需另存一份快照文件。编辑后保留原快照，或同时移除这两个字段。用编辑后的 latent 重建快照会让旧音轨被误认为仍然匹配。
 
 普通首段及固定音轨路径的 AV 中的音频由 PCM 经 Audio VAE 编码，不能标成运行时原始去噪音频。要逐样本保留声音，请在二采提供匹配的 AV 和 `original_audio`。后者仅负责传回原始波形，不参与降噪或替换 AV 条件。未提供时从输入音频 latent 解码。只有视频 latent 则回退到静音。H3 负责核对版本、时长和素材归属，按整体时间轴处理裁切与取整。
 

@@ -4,7 +4,7 @@
 
 [Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**Plugin version 0.28.0** · 2026-12-26
+**Plugin version 0.28.1** · 2026-12-27
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -35,7 +35,24 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ### Unreleased
 
-- **[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** gives an existing clip a new soundtrack. Connect **Tela H3 Models** and a `VIDEO`, then describe the sound. The model watches the clip, and the new sound replaces the old one. The picture is copied into the result without encoding it again. The node returns `VIDEO` and `AUDIO` and requires Tela v0.5.22 or newer. See [its limits](#more-models-and-standalone-upscaling).
+**[Tela Dub Video](example_workflows/Tela%20Dub%20Video.json)** replaces the soundtrack of an existing clip. Connect **Tela H3 Models** and a `VIDEO`, then describe the sounds you want. One render returns both the video with its new soundtrack and a separate `AUDIO` output. Requires Tela v0.5.22 or newer. [Timing and format limits](#more-models-and-standalone-upscaling)
+
+Thanks to [@chobitsnerv](https://github.com/chobitsnerv) for [PR #82](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/82).
+
+<details>
+<summary>Earlier releases · 0.28.1 through 0.18.0</summary>
+
+### Changes in 0.28.1 · H3 memory, RefVSR and audio continuation
+
+Update the plugin and restart ComfyUI. Saved workflows keep their existing connections and settings. Tela v0.6.1 remains the recommended runtime.
+
+- **One Shot and model residency** now work together on repeated renders. If Tela released the model during decoding, changing the seed and running again reloads it as needed.
+- **VRAM cleanup** now catches text encoders that ComfyUI has stopped tracking but Python has yet to release. This reduces the risk of running out of VRAM when switching to H3.
+- **Tela RefVSR Video** now passes the Plato Key selected in **Tela H3 Models**. Set it to `none` with the H3 32B encoder. If you relied on the default checkpoint to add Pika LoRA and Spark automatically, select them explicitly.
+- **Tela Segment Sampler** checks the audio tail after a cut, join or soundtrack change. When a continuation needs PCM and the original waveform cannot be verified, it decodes the current audio latent. This can add an Audio VAE decode for older archives. [Segment API](SEGMENT_API.md)
+- **Windows paths** with Chinese or accented characters now work for RefMods and model files loaded through the unified Tela library.
+
+Thanks to [@chobitsnerv](https://github.com/chobitsnerv) for [PR #80](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/80).
 
 ### Changes in 0.28.0 · Tela v0.6.1, Spark warmup and Prefix Noise
 
@@ -48,9 +65,6 @@ Update the plugin and restart ComfyUI. Existing installations keep their current
 
 - **Vertical phone videos are no longer scrambled.** Phones often store them sideways with a 90° or 270° rotation tag. **Viggle Remake**, **RefVSR Video**, **Video Upscaler**, **Create RefMod**, **H3 Canvas** and the legacy **Tela Render** now give Tela a temporary upright copy. It is lossless and covers the whole clip, about 1 to 4 GB per minute of 1080p at 30 fps, so trim long clips first. Recreate RefMods that earlier versions made from such clips.
 - **H3 Canvas** and **Tela Face Detection** now read a directly connected VIDEO the way a player shows it, including clips tagged with 180°. **Tela Face Blend** uses the same picture. Masks made from the upright frames now fit. Saved workflows open unchanged. If yours rotates the mask or the result, or swaps the latent's width and height, to work around this, undo that.
-
-<details>
-<summary>Earlier releases · 0.27.0 through 0.18.0</summary>
 
 ### Changes in 0.27.0 · Multiple reference videos, voices and model residency
 
@@ -715,7 +729,7 @@ Click **Check Runtime** and look for `Model residency`. `Available in Automatic 
 
 Before each render the plugin checks for loaded ComfyUI models and frees memory on the resident worker’s GPU. The sampler reuses VAEs within a segment, then releases its local references. The plugin does not keep a global copy of the text encoder.
 
-By default every ComfyUI model is unloaded before a Tela job, and ComfyUI reloads its VAE or text encoder afterwards. With an explicit **VRAM Budget**, enable **Keep ComfyUI Models** under the advanced controls of **Tela Runtime Settings** to free only that budget plus 2 GiB of headroom. ComfyUI models that fit beside Tela stay loaded. ComfyUI's own unloading runs first; an idle resident H3 worker is parked, rather than closed, only if ComfyUI is still short, for example when a CLI node such as Ideogram runs. The parked worker keeps its process and the weights it moved to host memory, so the host must hold it alongside the CLI process; choose Release After Run on hosts with little RAM. On a warm resident worker the plugin only asks ComfyUI for the 2 GiB headroom: the worker still holds its weights, and the job either uses the same engine options apart from the per-render inputs (first/last frame, RefMod, pins) or is the refine pass of a two-stage sampler with the same checkpoint, LoRAs, VRAM and RAM budgets and Text Refiner Residency. After a park, a change of checkpoint, LoRAs, a budget or Text Refiner Residency, or a generation that follows a refine pass (Tela reloads its text encoder and VAEs then), it asks for the full budget again (not yet GPU-tested). Text Refiner Residency set to host applies to the generation stage only, so a two-stage workflow using it always gets the full-budget request on its refine pass. The switch has no effect with an `auto` budget, on V1 nodes, or on Create RefMod, which keeps the full unload. H3 Image V2 honours it on the resident worker and on its one-shot and CLI fallbacks. Choose a budget that covers the job: if Tela reports an out-of-memory error with the switch on, raise the budget or turn it off.
+By default every ComfyUI model is unloaded before a Tela job, and ComfyUI reloads its VAE or text encoder afterwards. With an explicit **VRAM Budget**, enable **Keep ComfyUI Models** under the advanced controls of **Tela Runtime Settings** to free only that budget plus 2 GiB of headroom. ComfyUI models that fit beside Tela stay loaded. ComfyUI's own unloading runs first; an idle resident H3 worker is parked, rather than closed, only if ComfyUI is still short, for example when a CLI node such as Ideogram runs. The parked worker keeps its process and the weights it moved to host memory, so the host must hold it alongside the CLI process; choose Release After Run on hosts with little RAM. On a warm resident worker the plugin only asks ComfyUI for the 2 GiB headroom: the worker still holds its weights, and the job either uses the same engine options apart from the per-render inputs (first/last frame, RefMod, pins) or is the refine pass of a two-stage sampler with the same checkpoint, LoRAs, VRAM and RAM budgets and Text Refiner Residency. After a park, a job with One Shot on, a change of checkpoint, LoRAs, a budget or Text Refiner Residency, or a generation that follows a refine pass (Tela reloads its text encoder and VAEs then), it asks for the full budget again (not yet GPU-tested). Text Refiner Residency set to host applies to the generation stage only, so a two-stage workflow using it always gets the full-budget request on its refine pass. The switch has no effect with an `auto` budget, on V1 nodes, or on Create RefMod, which keeps the full unload. H3 Image V2 honours it on the resident worker and on its one-shot and CLI fallbacks. Choose a budget that covers the job: if Tela reports an out-of-memory error with the switch on, raise the budget or turn it off.
 
 For Tela v0.5.19, v0.5.20, v0.5.22, v0.5.23, v0.5.24, v0.5.25, v0.5.26 or v0.6.1 with a compatible ComfyUI memory manager, **Automatic** (default) keeps the worker and model of the video samplers and of H3 Image V2 between jobs when VRAM permits. This also applies to H3 Image V2 graphs without a Tela Runtime Settings node, which keep the worker and its weights loaded after the still; to get the previous one-process-per-image behaviour, chain Tela Runtime Settings with Model Residency = Release After Run. **Release After Run** closes the worker after each sample. Older workflows using `Follow Server Default` now use Automatic. If you previously set `MIE_TELA_RESIDENCY=release`, select Release After Run in the workflow.
 
@@ -994,7 +1008,7 @@ The [Plato Key example](example_workflows/Tela%20FL2VA%20Plato%20Key%20V2.json) 
 
 To reproduce the small-encoder refinement example, select the unquantized, single-file **Qwen3-VL-2B-Instruct** and its **2B Ridge** key in both stages. You can also choose each stage's pair independently. For a 32B stage, leave its key at `none`.
 
-- **Native generation** uses Tela v0.5.25 or newer for FL2VA, Ref2VA, native upscaling, H3 Image V2 and the first segment. Tela loads the key and encoder.
+- **Native generation** uses Tela v0.5.25 or newer for FL2VA, Ref2VA, native upscaling, RefVSR Video, H3 Image V2 and the first segment. Tela loads the key and encoder.
 - **Replay** uses ComfyUI's H3 tokenizer and vision encoder. The plugin projects the last hidden states once, before building the request. Picture and video tokens use the key's vision projection when present. Audio references keep their numbered labels. Replay accepts unquantized single-file Qwen3-VL donors (2B, 4B or 8B). Tela-specific quantized donors such as INT8 ConvRot only work on the native path. An incompatible pair stops the job without switching to 32B.
 
 Verified FL2VA on Windows V9 with an RTX 5080 and Tela v0.5.25 cu128 using the official single-file 2B model, `qwen3vl_4b_int8_convrot.safetensors` and `qwen3vl_8b_int8_convrot.safetensors`, each with its matching Ridge projection. The selectors use single files. Hugging Face shard directories were not tested.

@@ -29,6 +29,10 @@ def audio():
     return {"sample_rate": 32000, "waveform": torch.randn(1, 2, 52000)}
 
 
+def with_pcm(av, track):
+    return {**av, "_mie_tela_pcm": track, "_mie_tela_pcm_latent": segment.split_latents(av)[1].clone()}
+
+
 class SegmentTest(unittest.TestCase):
     def test_shared_controls_in_both_bakery_workflows(self):
         examples = Path(__file__).parents[1] / "example_workflows"
@@ -217,8 +221,7 @@ class SegmentTest(unittest.TestCase):
             sample.assert_not_called()
 
     def test_dynamic_anchor_keeps_sound_and_only_corrects_new_frames(self):
-        prior = latent(7)
-        prior["_mie_tela_pcm"] = audio()
+        prior = with_pcm(latent(7), audio())
         with (patch.object(segment, "audio_continuation_path", return_value="window"),
               patch.object(segment, "sample_h3", side_effect=self.fake) as sample):
             v, pcm, av, count = self.run_node(previous=prior, history_frames=22, continuation_mode="audio_video",
@@ -228,6 +231,7 @@ class SegmentTest(unittest.TestCase):
         self.assertIs(pcm, self.track)
         self.assertIs(av["_mie_tela_pcm"], pcm)
         picture, sound = segment.split_latents(av)
+        self.assertTrue(torch.equal(av["_mie_tela_pcm_latent"], sound))
         self.assertIs(v["samples"], picture)
         self.assertTrue(torch.all(picture[:, :, :7] == 3))
         self.assertTrue(torch.all(picture[:, :, 7:] < 3))
@@ -295,9 +299,8 @@ class SegmentTest(unittest.TestCase):
         self.assertTrue(torch.all(out[:, :, 12:] == 7))
 
     def test_window_pass_uses_last_39_frames_then_replays_picture_with_that_track(self):
-        prior = latent(7, steps=17)
         pcm = torch.linspace(-0.8, 0.8, 74400).view(1, 1, -1)
-        prior["_mie_tela_pcm"] = {"waveform": pcm, "sample_rate": 32000}
+        prior = with_pcm(latent(7, steps=17), {"waveform": pcm, "sample_rate": 32000})
         with (patch.object(segment, "audio_continuation_path", return_value="window"),
               patch.object(segment, "sample_h3", side_effect=self.fake) as sample):
             self.assertTrue(segment.TelaSegmentSamplerV1.validate_inputs("audio_video"))
@@ -311,6 +314,57 @@ class SegmentTest(unittest.TestCase):
             self.assertEqual(replay["samples"]["noise_mask"].flatten().tolist(), [0]*12 + [1]*5)
             self.assertTrue(torch.all(segment.split_latents(replay["samples"])[0][:, :, :12] == 7))
 
+    def test_history_uses_the_attached_pcm_only_while_the_clip_ends_with_its_latent(self):
+        own, other = torch.rand(1, 32, 2, 93), torch.rand(1, 32, 2, 93)
+        track, decoded = ({"waveform": torch.rand(1, 2, 93 * 800), "sample_rate": 32000} for _ in range(2))
+        short = {**track, "waveform": track["waveform"][..., :70 * 800]}
+        decoder = SimpleNamespace(audio_sample_rate=32000, decode=lambda latent: decoded["waveform"].movedim(1, -1))
+        with patch.object(segment, "load_vae", return_value=decoder):
+            for name, pcm, sound, kept in (("untouched", track, own, True), ("rounded by a sampler", track, own + 1e-6, True),
+                                           ("start cut off", track, own[..., 20:], True),
+                                           ("another clip in front", track, torch.cat((other, own), -1), True),
+                                           ("end cut off", track, own[..., :73], False),
+                                           ("another clip behind", track, torch.cat((own, other), -1), False),
+                                           ("sound replaced", track, other, False),
+                                           ("kept audio shorter than the clip", short, own, False)):
+                with self.subTest(name):
+                    previous = {"_mie_tela_pcm": pcm, "_mie_tela_pcm_latent": own}
+                    history = segment.history_pcm(previous, sound, 39, "audio")
+                    source = track if kept else decoded
+                    self.assertTrue(torch.equal(history["waveform"], source["waveform"][..., -52000:]))
+
+    def test_unverified_pcm_decodes_the_current_audio(self):
+        sound = torch.zeros(1, 32, 2, 65)
+        decoded = torch.full((1, 52000, 2), 0.75)
+        for name, metadata in (
+            ("legacy PCM only", {"_mie_tela_pcm": self.track}),
+            ("snapshot only", {"_mie_tela_pcm_latent": sound}),
+            ("tensors only", {}),
+            ("bad rate", {"_mie_tela_pcm": {**self.track, "sample_rate": 0}, "_mie_tela_pcm_latent": sound}),
+        ):
+            decoder = Mock(audio_sample_rate_output=32000)
+            decoder.decode.return_value = decoded
+            with self.subTest(name), patch.object(segment, "load_vae", return_value=decoder):
+                result = segment.history_pcm(metadata, sound, 39, "audio")
+                decoder.decode.assert_called_once_with(sound)
+                self.assertTrue(torch.equal(result["waveform"], decoded.movedim(-1, 1)))
+
+    def test_in_place_audio_edit_invalidates_only_the_changed_history(self):
+        with patch.object(segment, "sample_h3", side_effect=self.fake):
+            _, _, av, _ = self.run_node()
+        sound = segment.split_latents(av)[1]
+        decoder = Mock(audio_sample_rate_output=32000)
+        decoder.decode.return_value = torch.zeros(1, 52000, 2)
+        with patch.object(segment, "load_vae", return_value=decoder):
+            sound[..., 0].zero_()
+            result = segment.history_pcm(av, sound, 22, "audio")
+            decoder.decode.assert_not_called()
+            self.assertTrue(torch.equal(result["waveform"], self.track["waveform"][..., -29333:]))
+            sound[..., -1].zero_()
+            result = segment.history_pcm(av, sound, 22, "audio")
+            decoder.decode.assert_called_once_with(sound)
+            self.assertFalse(result["waveform"].any())
+
     def test_window_option_uses_explicit_milliseconds(self):
         with (patch.object(sampler, "generate_latent", return_value=({}, self.track, None)) as render,
               patch.object(sampler, "sampler_outputs")):
@@ -321,9 +375,8 @@ class SegmentTest(unittest.TestCase):
             self.assertIs(render.call_args.args[10], self.track)
 
     def test_audio_only_from_restored_av_uses_one_window_render(self):
-        decode = SimpleNamespace(vae_decode_audio=lambda vae, x: self.track)
-        with (patch.dict(sys.modules, {"comfy_extras.nodes_audio": decode}),
-              patch.object(segment, "load_vae", return_value=object()),
+        decoder = SimpleNamespace(audio_sample_rate=self.track["sample_rate"], decode=lambda x: self.track["waveform"].movedim(1, -1))
+        with (patch.object(segment, "load_vae", return_value=decoder),
               patch.object(segment, "audio_continuation_path", return_value="window"),
               patch.object(segment, "sample_h3", side_effect=self.fake) as sample):
             result = self.run_node(previous=latent(7), history_frames=22, continuation_mode="audio_only")
@@ -343,8 +396,7 @@ class SegmentTest(unittest.TestCase):
             sample.assert_not_called()
 
     def test_new_runtime_preserves_separate_models_and_dynamic_audio_path(self):
-        prior = latent(7)
-        prior["_mie_tela_pcm"] = audio()
+        prior = with_pcm(latent(7), audio())
         for options, calls in (({"drift_control": "dynamic"}, 7),
                                ({"continuation_model": {"checkpoint": "other"}}, 2)):
             with (self.subTest(options=options),
@@ -524,7 +576,7 @@ class SegmentTest(unittest.TestCase):
             self.assertEqual(render.call_args.kwargs["video_megapixels"], .001)
             self.assertTrue(render.call_args.kwargs["include_guide_audio"])
             # Without replay audio, the previous sound is a fixed track, which rules out the guides' own.
-            prior = dict(latent(7), _mie_tela_pcm=audio())
+            prior = with_pcm(latent(7), audio())
             with patch.object(segment, "audio_continuation_path", return_value="window"):
                 self.run_node(previous=prior, history_frames=22, continuation_mode="audio_only", references=refs)
             self.assertEqual(render.call_args.kwargs["more_guides"], [clips[1], clips[2]])
