@@ -773,7 +773,7 @@ ComfyUI 的「卸载所有模型和缓存」也会释放 Tela，当前工作流�
 
 **阅读日志**　采样结束后查看 ComfyUI 控制台的 `Memory summary`。只显示该次运行中 Tela 实际报告的指标。
 
-- `file-backed weights` 是映射到模型文件的权重量，实际读盘量取决于系统缓存。若模型盘持续繁忙且出现 `OFF(branch_lora)`，INT8 模型可将 **Tela Add LoRA** 设为 `auto` 再比较。新的示例已用 `auto`，旧工作流仍保留保存的模式。
+- `file-backed weights` 是映射到模型文件的权重量，实际读盘量取决于系统缓存。若模型盘持续繁忙且出现 `OFF(branch_lora)`，INT8 模型可将 **Tela Add LoRA** 设为 `auto` 再比较。新的示例已用 `auto`（FL2V Turbo 除外），旧工作流仍保留保存的模式。
 - `text encoder evictions` 是文本编码器从显存换出的次数。预加载到系统内存后仍可能发生换出。若看到 `preload_codecs degraded to disk`，检查可用内存和预算。若看到 `heap_host_pageable`，主机到显卡的传输可能变慢，可关闭预加载再对照。
 
 ### 性能与精度调优
@@ -796,7 +796,7 @@ ComfyUI 的「卸载所有模型和缓存」也会释放 Tela，当前工作流�
 
 ### Windows 实测与设置建议
 
-**建议先用 LoRA `auto`、Preload Codecs `default`、RAM Budget `auto`。** 旧工作流如果保存了 `branch`，升级后要在 **Tela Add LoRA** 里手动改为 `auto` 才会启用自动选择。叠加多个 LoRA 时，任一保留的 `branch` 都可能让 INT8 融合优化保持关闭。
+**建议先用 LoRA `auto`、Preload Codecs `default`、RAM Budget `auto`。** 旧工作流如果保存了 `branch`，升级后要在 **Tela Add LoRA** 里手动改为 `auto` 才会启用自动选择。叠加多个 LoRA 时，任一保留的 `branch` 都可能让 INT8 融合优化保持关闭。FL2V Turbo LoRA 例外，[请选 `branch`](#连接多个-lora-和参考素材)。
 
 针对 [Issue #9](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/issues/9)，我们在 Windows V9、RTX 5080 16 GB、Tela v0.5.20 cu128 上测试了水墨猫短片。使用 FL2VA Pruned INT8 ConvRot、Pika FL2VA（强度 1.0）、`pika_6`、种子 77、320 × 192、22 帧，显存预算为 `8gb`。
 
@@ -954,6 +954,7 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 - **LoRA**。把 **Tela Add LoRA 🐑** 的输出接到 **Tela H3 Models**（V2）或 V1 采样器。在末尾空行继续选文件即可叠加，选 `none` 删除该行，权重设为 `0` 可暂停使用并保留设置。旧工作流仍可通过 `stack` 串联，先应用上游列表，再按本节点从上到下的顺序追加。不用 LoRA 时可留空 `lora_stack`。用 `pika_6` 时选择对应的 Pika FL2VA 或 Ref2VA LoRA。该预设固定为 6 步、降噪 1.0。
 - **LoRA 应用方式**。新建节点默认用 `auto`。插件按每个阶段实际使用的主模型读取 Safetensors 文件头。识别到 INT8 或 BF16 时选 `fold`，预量化 INT4、NVFP4 或无法识别时选 `branch`。日志会显示每个自动选择的结果。一采、二采和图像生成都支持。已有工作流里手动选择的模式保持不变，参考专用 LoRA 请手动选 `ref`。
   - `fold` 在加载时合并权重，首次加载可能更慢，但能保留 [Tela 的 INT8 融合计算优化](https://github.com/sfumato-ai/tela/blob/v0.5.20/docs/cli.md#L592-L610)。`branch` 在推理时单独计算 LoRA。两种方式的输出可能有差异，复现旧结果时请保留原选项。
+  - **FL2V Turbo 8 步 LoRA 请选 `branch`。** `fold` 会把合并后的权重舍入到 BF16，INT8 主模型也一样。这个 LoRA 对权重的改动很小，大部分效果会因此丢失。在 INT8 主模型上测了两段画面，`fold` 的结果都更接近不加 LoRA 的视频，而不是 `branch` 的视频。ComfyUI 0.49.0 也会这样丢失效果。默认设置下，**Load LoRA** 的画面接近 `fold`，**Load LoRA (Bypass, Model Only)** 的画面接近 `branch`。改用 `branch` 后，采样从 31 秒变为 36 秒（RTX 5080，Tela v0.6.1，960 × 544，124 帧，8 步）。在 Windows 上使用 Tela v0.5.16 至 v0.5.20 时，`branch` 可能慢得多，请先升级 Tela。
 - **图片**。FL2VA 的 **First Frame** 和 **Last Frame** 分别指定片段的首帧和尾帧。Ref2VA 的 **Add Reference Picture** 每接一张就显示下一个插口，最多接 **9 张**。已接图片依次对应 `<Picture 1>`、`<Picture 2>` 等。
 - **参考图尺寸与 Prompt Only**。**Tela Ref2VA References V2** 为每张已接入的参考图显示这些控件，用于 `empty latent` 模式。二采和 **Tela Segment Sampler** 的续接段沿用 **Prompt Only**，忽略 **Size**。`auto` 由 Tela 按成片面积缩放，`max` 的短边最多保留 2048 px，`custom` 用 **Megapixels** 指定面积，两者都不会放大图片。参考图越大，生成越慢。**Prompt Only** 只把图片送入文本编码器，提示词里要写明从图中取什么。需要 Tela v0.5.20 或更新版本。
 - **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词用 `<Video 1>` 指代。在 **Tela Ref2VA References V2** 上，接入后会显示更多插口，最多接 16 段，按插口顺序从 `<Video 2>` 继续编号，跳过未接的插口。请在提示词里写明每段视频提供什么，例如 `<Video 1>` 里的女子站在 `<Video 2>` 的街道上。只写编号时，成片可能只重复其中一段。每多接一段参考视频，耗时都会增加。`input latent` 模式下增加得更多，因为 ComfyUI 读取大视频时使用的尺寸比 Tela 更大。独立二采和续接回放会按需读取多路文件视频的画面。选择 **Include** 时会先读取各段伴音，可能增加读取时间。上游已解码的 `IMAGE` 批次或内存视频仍会占用内存。双视频示例把 **Video Megapixels** 设为每路 0.23 MP，减少编码时的画面数据量。接 `VIDEO` 时读取各自的帧率并转为 24 fps。用 VideoHelperSuite 将其他帧率的素材载入为 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 需搭配参考图或引导视频。接入第一份后会显示更多插口，**Tela Ref2VA References V2** 最多接 16 路独立参考音频，原版采样器和 **Tela Ref2VA References** 最多 3 路。从 `empty latent` 开始采样时，两路及以上需要 Tela ABI 5 运行时。
@@ -1048,13 +1049,13 @@ Blackwell 用户还可选 NVFP4 主模型和 NVFP4 AWQ 编码器，加上两份 
 
 ## 示例工作流
 
-建议从 V2 示例开始。FL2VA 和 Ref2VA 各保留一份 V1 基础示例，已保存的 V1 工作流仍可使用。示例中的 **Tela Add LoRA** 默认使用 `auto`。需要复现旧示例时，将对应 LoRA 的 **Apply Mode** 改回 `branch`。
+建议从 V2 示例开始。FL2VA 和 Ref2VA 各保留一份 V1 基础示例，已保存的 V1 工作流仍可使用。示例中的 **Tela Add LoRA** 默认使用 `auto`，只有 Tela Segment Sampler 和 Tela Native Upscale V2 两份示例里的 FL2V Turbo LoRA 使用 `branch`。需要复现 0.18.0 之前的示例时，将对应 LoRA 的 **Apply Mode** 改回 `branch`。需要复现这两份示例在 0.18.0 至 0.28.3 中的结果时，改为 `auto`。
 
 ### Tela v0.5.20 · 面包店快递员
 
 两份三段示例默认只需要一份 **H3 INT8 ConvRot 视频 VAE**。左侧模型配置传递文件路径，右侧 `VAELoader` 用同一文件创建 ComfyUI 的 VAE 对象，在拼接后统一解码。如果更换文件，请同步修改一采、二采和右侧加载器。旧版 ComfyUI 若无法读取量化权重，可将解码器换为 FP16。二采的 3D-Conv 放大模型是另一种模型。
 
-两份三段示例的一采都用 Pika FL2VA LoRA 和 `pika_6`（固定 6 步，降噪 1）。画面漂移控制可选 `off` 或 `anchor`。若要试用 `dynamic` 或 `dynamic_anchor`，请先换用适配 Euler 的 LoRA，并将 A、B、C 的一采一起切换到 Euler。
+两份三段示例的一采都用 Pika FL2VA LoRA 和 `pika_6`（固定 6 步，降噪 1）。画面漂移控制可选 `off` 或 `anchor`。若要试用 `dynamic` 或 `dynamic_anchor`，请先换用适配 Euler 的 LoRA（例如 FL2V Turbo，Apply Mode 选 `branch`），并将 A、B、C 的一采一起切换到 Euler。
 
 默认每段 124 帧对应 37 个视频 latent 时间步。B、C 分别跳过前 39 帧对应的 12 个时间步，只追加 25 个时间步（85 帧）。音频按 24 fps 换算，跳过 1.625 秒，保留约 3.542 秒。左侧控制节点会自动计算这些值。
 

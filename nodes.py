@@ -240,7 +240,8 @@ class TelaAddLoRA(io.ComfyNode):
                 lora_strength_input("strength"),
                 io.Combo.Input("apply_mode", options=list(LORA_MODES), default="auto",
                                tooltip="Auto uses fold for recognized INT8/BF16 H3 models and branch for "
-                                       "4-bit or unknown models. Choose ref explicitly for reference-only LoRAs."),
+                                       "4-bit or unknown models. Choose ref explicitly for reference-only LoRAs. "
+                                       "Choose branch for FL2V Turbo, which loses most of its effect with fold."),
                 TelaLoRAStack.Input("stack", optional=True),
                 io.String.Input("extra_loras", default="[]", optional=True, socketless=True, dynamic_prompts=False),
             ],

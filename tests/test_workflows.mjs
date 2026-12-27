@@ -928,8 +928,9 @@ for (const file of graphs) {
     extension.beforeConfigureGraph(graph);
     for (const node of graph.nodes) {
         if (node.type === "MieTelaAddLoRA") {
-            assert.equal(node.widgets_values[2], "auto", file);
-            assert.equal(node.widgets_values_named.apply_mode, "auto", file);
+            const mode = node.widgets_values[0].includes("fl2v_turbo") ? "branch" : "auto";
+            assert.equal(node.widgets_values[2], mode, file);
+            assert.equal(node.widgets_values_named.apply_mode, mode, file);
         }
         if (node.type === "MieTelaRuntimeSettingsV2") {
             assert.deepEqual(node.widgets_values, Object.values(node.widgets_values_named), file);
