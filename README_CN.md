@@ -415,6 +415,7 @@ YOLO 示例用 `has_face` 在全片无有效人脸时直接输出原画。可选
 | 放大多段视频，独立选择二采模型和 LoRA | [三段续接与独立二采](example_workflows/Tela%20Segment%20Two%20Stage.json) | Pika 6 步一采，TaoMate 3 步二采，保留一采原音。 |
 | 用上一段末尾的几张图约束下一段 | [Ref2VA 多帧钉帧](example_workflows/Tela%20Ref2VA%20Frame%20Pins%20V2.json) | 从图片批次尾部取 N 帧，约束下一段开头的 N 帧。参考视频接口仍可另接素材。 |
 | 从已有片段的末尾继续生成 | [Extend V2](example_workflows/Tela%20Extend%20V2.json) | 在 **加载视频** 中选择片段。Tela Extend Settings 把它的最后 39 帧锁定在新片段开头，其余画面由提示词生成。 |
+| 从另一个采样器的结果续接，不必先解码 | [Extend Latent V2](example_workflows/Tela%20Extend%20Latent%20V2.json) | A 的 **AV Latent** 接到 Tela Extend Settings 的 **Source**。橙色整数节点同时设置锁定帧数和拼接时裁掉的帧数。需要 Tela v0.6.1。 |
 
 单段原生放大和两份三段续接示例都无需外部素材。**分窗**处理同一次生成里的长视频，**续接**让你按段换提示词。两种方式的重叠参数分别设置。
 
@@ -1110,6 +1111,7 @@ Blackwell 用户还可选 NVFP4 主模型和 NVFP4 AWQ 编码器，加上两份 
 | [Ref2VA 两段参考视频 V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json) | 一段视频提供人物，另一段提供场景。 |
 | [Ref2VA 三路参考音频 V2](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override%20V2.json) | 使用 `res_multistep`、自定义 SIGMAS 和匹配的 Ref2V 四步 LoRA。 |
 | [Extend V2](example_workflows/Tela%20Extend%20V2.json) | 续接已加载的片段，最后 39 帧作为 124 帧 FL2VA 成片的开头。需要 Tela v0.5.22 或更新版本。 |
+| [Extend Latent V2](example_workflows/Tela%20Extend%20Latent%20V2.json) | 生成两段并拼接，第二段从第一段的 AV Latent 续接。需要 Tela v0.6.1。 |
 | [ControlNet V2](example_workflows/Tela%20ControlNet%20V2.json) | 用深度或姿态视频引导 124 帧 FL2VA 成片。需要 Tela v0.5.20 或更新版本。 |
 | [Ref2VA 四份声样 V2](example_workflows/Tela%20Ref2VA%20Four%20Voices%20V2.json) | 给引导视频搭配四份独立声样，每个角色说一句台词。效果限制见[多份声样](#连接多个-lora-和参考素材)。 |
 | [H3 两阶段放大 V2](example_workflows/Tela%20H3%20Two%20Stage%20V2.json) | Pika Ref2VA 一采，用 H3 3D 放大模型放大 AV Latent，再用 TaoMate FL2VA 二采。成片保留一采音轨。 |

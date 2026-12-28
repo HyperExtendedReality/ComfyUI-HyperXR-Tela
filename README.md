@@ -415,6 +415,7 @@ Open [Tela Pika Native Upscale V2 (recommended 4+2)](example_workflows/Tela%20Pi
 | Upscale several segments with a different model or LoRA | [Three segments with separate refinement](example_workflows/Tela%20Segment%20Two%20Stage.json) | Run six Pika steps, then three TaoMate steps. Keep the first-pass audio. |
 | Guide a new segment with the last few frames of a clip | [Ref2VA frame pins](example_workflows/Tela%20Ref2VA%20Frame%20Pins%20V2.json) | Pin the last N images in a batch to the first N frames of the next clip. The reference video input stays available. |
 | Continue a finished clip from its last frames | [Extend V2](example_workflows/Tela%20Extend%20V2.json) | Choose the clip in **Load Video**. Tela Extend Settings locks its last 39 frames at the start of the new clip and the prompt drives the rest. |
+| Continue from the result of another sampler without decoding it first | [Extend Latent V2](example_workflows/Tela%20Extend%20Latent%20V2.json) | The **AV Latent** of A goes to **Source** on Tela Extend Settings. The orange integer sets the locked frames and the frames trimmed when joining. Requires Tela v0.6.1. |
 
 Native upscale and both three-segment examples need no external media. **Windowing** divides one long generation into shorter windows. **Continuation** lets you change the prompt between segments. Each has its own overlap setting.
 
@@ -1111,6 +1112,7 @@ For your own image, describe the object, the change and what to preserve. The no
 | [Ref2VA with two reference videos V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json) | Take the person from one video and the place from another. |
 | [Ref2VA with three audio references V2](example_workflows/Tela%20Ref2VA%20Three%20Audio%20References%20and%20Sampler%20Override%20V2.json) | Use `res_multistep`, custom SIGMAS and the matching Ref2V four-step LoRA. |
 | [Extend V2](example_workflows/Tela%20Extend%20V2.json) | Continue a loaded clip. Its last 39 frames open a 124-frame FL2VA render. Requires Tela v0.5.22 or newer. |
+| [Extend Latent V2](example_workflows/Tela%20Extend%20Latent%20V2.json) | Generate two segments and join them. The second continues from the AV Latent of the first. Requires Tela v0.6.1. |
 | [ControlNet V2](example_workflows/Tela%20ControlNet%20V2.json) | Guide a 124-frame FL2VA render with a depth or pose clip. Requires Tela v0.5.20 or newer. |
 | [Ref2VA with four voices V2](example_workflows/Tela%20Ref2VA%20Four%20Voices%20V2.json) | Pair a guide video with four voice clips and give each character one line of dialogue. See the limits under [Several voices](#connect-references-and-loras). |
 | [H3 two-stage upscaling V2](example_workflows/Tela%20H3%20Two%20Stage%20V2.json) | Run Pika Ref2VA, upscale the AV Latent with the H3 3D upscaler and refine with TaoMate FL2VA. The final video keeps the first-pass audio. |
