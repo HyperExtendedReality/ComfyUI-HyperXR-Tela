@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from safetensors.torch import load_file
 import torch
 
 from _comfy_stubs import load_plugin_module
@@ -43,6 +44,12 @@ def soundtrack(seconds, rate=RATE, channels=2):
 def clip(video_frames, fps=24, audio=None):
     return types.SimpleNamespace(get_components=lambda: types.SimpleNamespace(
         images=video_frames, frame_rate=Fraction(fps), audio=audio))
+
+
+def av_latent(slices=37, ticks=207):
+    """The AV Latent of a sampler: 124 frames of picture and sound unless told otherwise."""
+    tensors = torch.rand((1, 24, slices, 2, 4)), torch.rand((1, 32, 2, ticks))
+    return {"samples": types.SimpleNamespace(is_nested=True, tensors=tensors)}, *tensors
 
 
 def write_clip(path, pictures=0, sound=(0, 8), codec="aac"):
@@ -148,6 +155,7 @@ class ExtendSettingsNodeTests(unittest.TestCase):
         by_id = {item.id: item for item in schema.inputs}
         self.assertEqual((by_id["frames"]["default"], by_id["frames"]["step"], by_id["frames"]["min"]), (39, 17, 5))
         self.assertEqual(by_id["anchor"]["options"], ["tail", "head"])
+        self.assertEqual(by_id["source"].io_type, "VIDEO,IMAGE,LATENT")
         self.assertTrue(by_id["audio"]["optional"])
         self.assertEqual([item["id"] for item in schema.outputs], ["options"])
 
@@ -181,6 +189,41 @@ class ExtendSettingsNodeTests(unittest.TestCase):
         [(anchor, _)] = self.written
         self.assertEqual(anchor.audio["sample_rate"], 16000)
         self.assertEqual(anchor.audio["waveform"].shape, (1, 2, 26000))
+
+    def test_a_latent_is_written_whole_and_tela_cuts_it(self):
+        both, video, sound = av_latent()
+        for source, settings, names in (
+            (both, {}, ["audio", "video"]),
+            (both, {"anchor": "head", "at": -39, "include_audio": False, "soft": True}, ["video"]),
+            ({"samples": video}, {}, ["video"]),
+        ):
+            with self.subTest(settings=settings, names=names):
+                [spec] = extend.TelaExtendSettings.execute(source, **settings).args[0]["extend"]
+                self.assertEqual(spec, {"clip": str(self.work / "anchor.safetensors"), "frames": 39, "at": 0,
+                                        "include_audio": True, "soft": False, "anchor": "tail", **settings})
+                saved = load_file(spec["clip"])
+                self.assertEqual(sorted(saved), names)
+                self.assertTrue(torch.equal(saved["video"], video[0]))
+                if "audio" in names:
+                    self.assertTrue(torch.equal(saved["audio"], sound[0]))
+        self.assertEqual(self.written, [], "nothing is decoded or encoded")
+
+    def test_a_latent_that_cannot_fill_the_anchor_or_comes_with_audio_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "22 frames at 24 fps, fewer than the 39-frame anchor"):
+            extend.TelaExtendSettings.execute(av_latent(slices=7, ticks=37)[0])
+        with self.assertRaisesRegex(ValueError, "Disconnect it and use AV Latent"):
+            extend.TelaExtendSettings.execute(av_latent()[0], audio=soundtrack(5))
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_sound_of_another_length_cannot_give_a_tail(self):
+        # Tela counts a tail from the end of the sound, whatever the picture is. 124 frames have 207 steps, or 206 from
+        # Mie-Tela 0.18.1 and older.
+        for ticks, settings in ((207, {}), (206, {}), (235, {"anchor": "head"}), (235, {"include_audio": False})):
+            with self.subTest(ticks=ticks, settings=settings):
+                extend.TelaExtendSettings.execute(av_latent(ticks=ticks)[0], **settings)
+        for ticks in (150, 235):
+            with self.subTest(ticks=ticks), self.assertRaisesRegex(ValueError, "different lengths"):
+                extend.TelaExtendSettings.execute(av_latent(ticks=ticks)[0])
 
     def test_a_long_file_is_decoded_only_around_the_anchor(self):
         whole, decoded = torch.arange(18000.0).reshape(-1, 1, 1, 1).expand(-1, 1, 2, 3), []
@@ -398,6 +441,13 @@ class WorkerOptionTests(unittest.TestCase):
                          "D:/x/anchor.mkv:39")
         self.assertEqual(latent_worker.extend_argument("/tmp/a.mkv", {"frames": 90, "at": -90, "include_audio": False, "soft": True}),
                          "/tmp/a.mkv:90:at=-90:no-audio:soft")
+        # Tela cuts a latent itself. Without :tail or :head, the sign of at would decide which end it takes.
+        self.assertEqual(latent_worker.extend_argument("a.safetensors", {"frames": 39, "at": 0, "include_audio": True,
+                                                                         "soft": False, "anchor": "tail"}),
+                         "a.safetensors:39:tail")
+        self.assertEqual(latent_worker.extend_argument("a.safetensors", {"frames": 90, "at": -90, "include_audio": False,
+                                                                         "soft": True, "anchor": "head"}),
+                         "a.safetensors:90:at=-90:head:no-audio:soft")
 
     def test_generation_emits_extend_after_the_keyframes(self):
         job = dict(self.JOB, first_frame="D:/job/first.png",
@@ -498,6 +548,16 @@ class WorkerOptionTests(unittest.TestCase):
                       self.assertRaisesRegex(ValueError, "v0.5.22")):
                     latent_node.generate_latent("h3.safetensors", "prompt", (512, 320, 124), 1, "8gb", "euler", "1,0", (),
                                                 **common)
+                # A latent needs a newer Tela. Next to a clip, only the latent names its end.
+                common["extend"] = [spec, {**spec, "anchor": "tail"}]
+                with (patch.object(latent_node, "executable_features", return_value=install.runtime_features("0.5.26", 5)),
+                      self.assertRaisesRegex(ValueError, "LATENT source .* requires Tela v0.6.1")):
+                    latent_node.generate_latent("h3.safetensors", "prompt", (512, 320, 124), 1, "8gb", "euler", "1,0", (),
+                                                **common)
+                with patch.object(latent_node, "executable_features", return_value=install.runtime_features("0.6.1", 5)):
+                    latent_node.generate_latent("h3.safetensors", "prompt", (512, 320, 124), 1, "8gb", "euler", "1,0", (),
+                                                **common)
+                self.assertEqual([item.get("anchor") for item in captured["extend"]], [None, "tail"])
 
 
 if __name__ == "__main__":

@@ -151,7 +151,7 @@ def split_latents(samples):
     latents = samples["samples"]
     video, audio = latents.tensors if latents.is_nested else (latents, None)
     if video.ndim != 5 or video.shape[0] != 1 or video.shape[1] != 24:
-        raise ValueError("Tela refine needs one H3 video latent shaped [1, 24, T, H, W].")
+        raise ValueError("Tela needs one H3 video latent shaped [1, 24, T, H, W].")
     if min(video.shape[2:]) <= 0 or video.shape[-2] % 2 or video.shape[-1] % 2:
         raise ValueError("The H3 latent canvas must have positive dimensions and an even patch grid.")
     if audio is not None and (audio.ndim != 4 or audio.shape[:3] != (1, 32, 2)):

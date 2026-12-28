@@ -503,7 +503,7 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 | **[性能与精度调优](#性能与精度调优)** | 所有带 `options` 的渲染节点。Reference Tokens 在二采不起作用。 | 所有已验收版本。需要更新版本的取值见表中说明 |
 | **分窗设置与强制单窗** | 用于一采。V2 可设窗口长度、重叠、混合模式、RoPE、Warm-up、Carry 和 Reblock Reuse。 | Warm-up 和自定义 Carry 需要 v0.5.1 或更新的已验收版本（ABI 4 或 5）。Reblock Reuse 需要 v0.5.20 或更新版本 |
 | **实时预览** | 用于一采。V2 可设刷新间隔、长边、帧数、播放帧率和预览解码器。 | v0.5.1 或更新的已验收版本（ABI 4 或 5） |
-| **Extend 续接** | V2 一采。Tela Extend Settings 把片段的尾部或头部锁定在指定输出帧，也可以用 `soft` 只做引导。 | v0.5.22 或更新的已验收版本（ABI 5） |
+| **Extend 续接** | V2 一采。Tela Extend Settings 把片段的尾部或头部锁定在指定输出帧，也可以用 `soft` 只做引导。 | v0.5.22 或更新的已验收版本（ABI 5）。接 LATENT 需要 v0.6.1 |
 | **ControlNet（结构控制）** | V2 一采。Tela ControlNet Settings 让画面跟随深度、姿态或边缘的视频或图片。 | v0.5.20 或更新的已验收版本（ABI 5） |
 | **INT8 TileShare** | 用于一采的 Tela 原生视频解码。 | 仅 v0.4.8（ABI 2） |
 
@@ -552,7 +552,7 @@ V2 的选项始终可见。所选功能需要更新的运行时，执行采样�
 | **Tela Spectral Settings** | 将自动或固定的分辨率调度接到 H3 视频或图像节点的 `options`。 |
 | **Tela Native Upscale Settings** | 接到 V2 采样器的 `options`。控制放大模型、倍率、放大前后步数或细化降噪。输出尺寸对齐到 32 的倍数。Tela v0.5.26 起可选 `same_size` 同尺寸精修（不需要放大模型），以及覆盖精修阶段的 `refine_steps` 和 `refine_sampler`。Tela v0.6.1 起可用 Stage 2 Spark Warmup 单独设置二阶段预热比例。 |
 | **Tela Window Settings** | 一采的窗口长度、重叠帧数、混合模式、RoPE、预热步数、继承帧数、强制单窗和 Reblock Reuse。长度和重叠量填 `0` 时由 Tela 决定。`warmup` 和自定义继承帧数需要 Tela v0.5.1 或更新版本。`res_multistep`、`er_sde` 和 `dpmpp` 系列分窗时请选择 `pin`。**Reblock Reuse** 用于 Spark 注意力，`on` 沿用上一个稀疏步的分块顺序，`off` 每步重新计算。窗口较小时 Tela 使用密集注意力，这个选项不起作用。 |
-| **Tela Extend Settings** | 设置要续接的片段、取尾部还是头部、锚点长度（`17 × n + 5` 帧，连同音轨锁定时为 39、90、141……）、锁定到哪个输出帧、是否连同音轨锁定、是否用 `soft` 只做引导。Tela 会把锚点缩放并裁切到成片尺寸，成片宽高比请与原片一致。录屏和部分手机的素材是可变帧率，请先转成固定帧率：ComfyUI 按平均帧率给出画面，锚点的画面和声音会错开。接入 H3 Canvas 时，Tela 只接受 `soft` 锚点，并请关闭 FaceFix：FaceFix 只渲染遮罩周围的区域，锚点却会用整幅画面去引导它。要把原片接在新片段前面，请将原片的图像和音频作为 A、采样节点的输出作为 B 接入 **Tela Join H3 Segments**，再用整数节点把锚点长度接到 `overlap_frames`。拼接时，原片须为 24 fps，尺寸与成片相同，并带有音轨。锁定锚点不支持的长度和位置由 Tela 报错说明。 |
+| **Tela Extend Settings** | 设置要续接的片段、取尾部还是头部、锚点长度（`17 × n + 5` 帧，连同音轨锁定时为 39、90、141……）、锁定到哪个输出帧、是否连同音轨锁定、是否用 `soft` 只做引导。Tela 会把锚点缩放并裁切到成片尺寸，成片宽高比请与原片一致。录屏和部分手机的素材是可变帧率，请先转成固定帧率：ComfyUI 按平均帧率给出画面，锚点的画面和声音会错开。接入 H3 Canvas 时，Tela 只接受 `soft` 锚点，并请关闭 FaceFix：FaceFix 只渲染遮罩周围的区域，锚点却会用整幅画面去引导它。使用 Tela v0.6.1 时，**Source** 也可以接 LATENT。接上前一个采样器的 **AV Latent**，锁定的画面和声音就保持原来的 latent 数值，不必先解码再编码。接 **Video Latent** 则只锁定画面。Tela 不能缩放 latent，新片段的宽高必须与它相同。前一个采样器用了原生放大时，就是放大后的宽高。latent 的声音每秒 40 格。源片段为 `51 × n + 39` 帧（90、141、192、243……）时，接点处的声音正好对齐。其他帧数（例如 124 帧）取尾部时会差 8 毫秒，接点处可能多一声咔哒。要把原片接在新片段前面，请将原片的图像和音频作为 A、采样节点的输出作为 B 接入 **Tela Join H3 Segments**，再用整数节点把锚点长度接到 `overlap_frames`。拼接时，原片须为 24 fps，尺寸与成片相同，并带有音轨。锁定锚点不支持的长度和位置由 Tela 报错说明。 |
 | **[Tela Prefix Noise Options](example_workflows/Tela%20Prefix%20Noise%20V2.json)** | Tela v0.6.1。接在 Extend 或 Segment 的 options 链上。范围 0–0.5，示例为 0.05。只对模型看到的视频历史加噪，锁定区域仍保留原值。0 关闭此选项，包括上游节点已设置的值。 |
 | **Tela ControlNet Settings** | 设置控制视频或图片、`models/model_patches` 中的 ControlNet 文件、强度和生效的采样区间。IMAGE 批次按 24 fps 计，其他帧率请接 VIDEO。需要剪枝过的 INT8 或 BF16 H3 主模型。INT8 Union v2 文件约多占 4.3 GB 显存（上游公布）。显存不足时，Tela v0.6.1 会把放不下的部分留在系统内存，按需传输。Window Frames 保持 0，Force Single Pass 保持关闭，因为 Tela 不接受 ControlNet 与窗口长度同用，也不支持与 H3 Canvas 同用。Tela 提示需要分窗时，请减少帧数、缩小尺寸或提高 VRAM Budget。 |
 | **Tela Preview Settings** | 默认关闭。开启一采预览后可设置间隔、尺寸、动画和解码器。 |
@@ -947,7 +947,7 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 | **Tela RefMod Options 🐑** | 查看每个文件的素材数量，分别调节强度和副本数。 |
 | **Tela Segment Sampler 🐑** | 逐段采样，返回视频 latent、音频、AV latent 和渲染调用次数。保留重叠区，方便统一裁切和解码。 |
 | **Tela Continuation Settings 🐑** | 从共用画布计算画面和音频裁切值，同时控制各段的续接模式、历史帧数和画面漂移校正。 |
-| **Tela Extend Settings 🐑** | 从 VIDEO 或 IMAGE 批次截取锚点，经 `options` 传给 V2 采样器。串接的每个节点各加一个锚点。 |
+| **Tela Extend Settings 🐑** | 从 VIDEO、IMAGE 批次或 LATENT 取锚点，经 `options` 传给 V2 采样器。串接的每个节点各加一个锚点。 |
 | **Tela ControlNet Settings 🐑** | 把控制 VIDEO 或 IMAGE 和 H3 ControlNet 经 `options` 传给 V2 采样器。 |
 | **Tela Add LoRA 🐑** | 选中一个文件后自动出现下一行。每行可独立设置权重（−10 至 10，默认 1）和应用方式。 |
 
