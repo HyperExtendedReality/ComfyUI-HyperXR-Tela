@@ -57,6 +57,8 @@ Tela v0.5.20、v0.5.22 或更新版本的单次续接使用 `audio=generate` 和
 
 **参考视频的像素面积。** `MieTelaRef2VAReferencesV2` 的 `video_megapixels` 是浮点数，默认 0，作用于全部参考视频。一采由 Tela 把视频缩放到该面积。二采和续接回放只缩小较大的视频，不放大。设为 0 时，一采使用 Tela 默认的 0.23，二采和续接回放的尺寸由 ComfyUI 决定。一采设为其他值时需要 Tela v0.5.1 或更新版本。
 
+**逐段参考视频的设置。** `MieTelaRef2VAReferencesV2` 的 `video_megapixels_0` 至 `video_megapixels_15` 是浮点数，默认 0，即沿用 `video_megapixels`。`video_prompt_only_0` 至 `video_prompt_only_15` 是布尔值，默认 `false`。编号 0 对应 `reference_video`，编号 N+1 对应 `additional_reference_videos` 的 `video_N`，未接入的插口的设置不生效。设为仅提示词的视频只进入文本编码器，画面和伴音都不作为参考，所有 `<Video N>` 和 `<Audio N>` 的编号不变。一采、二采和三种续接模式都使用这些设置。一采的仅提示词需要 Tela v0.5.20 或更新版本。
+
 **旧版编号（省略 `include_guide_audio`）。** 原生生成和支持多声样的 Replay 共用编号规则。按插口顺序跳过未接入的声样。仅一份独立声样会替代视频伴音，使用 `<Audio 1>`。若有两份及以上独立声样且参考视频带伴音，伴音占 `<Audio 1>`，第一份声样从 `<Audio 2>` 开始。没有视频伴音时，声样从 `<Audio 1>` 开始。历史音轨不占参考编号。旧版若为 Replay 单独减过一，请移除该偏移。普通独立二采同样接受多份独立声样，编号规则相同。
 
 Tela v0.5.19 使用普通渲染的局部音频锁定。39 帧对应 1.625 秒、65 个音频时间步、12 个视频时间步。先传入前一段最后 52,000 个 32 kHz 采样点并指定 `audio=forced:0ms-1625ms`，取回整段 PCM。音画续接再按视频遮罩回放，保留这条 PCM。B 段不能同时使用 Keep Audio 或额外独立音频参考。音画续接指定不同的 `continuation_model` 或使用动态漂移控制时，即使使用 v0.5.20、v0.5.22 或更新版本也保留此路径。

@@ -18,6 +18,7 @@ if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 from _comfy_stubs import load_plugin_module
 
+install = load_plugin_module("install")
 latent_node = load_plugin_module("latent_node")
 latent_worker = load_plugin_module("latent_worker")
 sampler_node = load_plugin_module("sampler_node")
@@ -369,10 +370,10 @@ class ReferenceVideoAreaTest(unittest.TestCase):
         references = V2.execute(reference_video=clip, video_megapixels=megapixels).args[0]
         return encoder_inputs(references)["ref_videos"]["ref_video_0"]
 
-    def test_the_v2_node_ends_with_an_optional_area(self):
+    def test_the_v2_node_has_an_optional_area_for_all_videos(self):
         self.assertLessEqual(
             {"id": "video_megapixels", "default": 0.0, "min": 0.0, "max": 16.0, "step": 0.01, "optional": True,
-             "socketless": True, "advanced": True}.items(), V2.define_schema().inputs[-1].items())
+             "socketless": True, "advanced": True}.items(), V2.define_schema().inputs[-33].items())
         self.assertEqual(V2.execute(video_megapixels=0.0).args[0], {"include_guide_audio": False})
         self.assertEqual(V2.execute(video_megapixels=.46).args[0],
                          {"include_guide_audio": False, "video_megapixels": .46})
@@ -453,6 +454,98 @@ class ReferenceVideoAreaTest(unittest.TestCase):
             "video_0": clip(2), "video_1": clip(3)}, video_megapixels=.01).args[0]
         encoder_inputs(references, on_encode=check)
         self.assertEqual(len(decoded), 3)
+
+
+class ReferenceVideoSlotsTest(unittest.TestCase):
+    """The controls of a single video. Slot 0 is Reference Video, slot N + 1 is the socket video_N."""
+
+    def setUp(self):
+        features = patch.object(latent_node, "executable_features", return_value=install.runtime_features("0.5.20", 5))
+        self.features = features.start()
+        self.addCleanup(features.stop)
+
+    def test_the_v2_node_ends_with_two_advanced_controls_per_video(self):
+        inputs = V2.define_schema().inputs[-32:]
+        common = {"optional": True, "socketless": True, "advanced": True}
+        for n in range(16):
+            area, prompt_only = inputs[2 * n:2 * n + 2]
+            self.assertLessEqual(
+                {"id": f"video_megapixels_{n}", "display_name": f"Video {n + 1} Megapixels", "default": 0.0, "min": 0.0,
+                 "max": 16.0, "step": 0.01, **common}.items(), area.items())
+            self.assertLessEqual({"id": f"video_prompt_only_{n}", "display_name": f"Video {n + 1} Prompt Only",
+                                  "default": False, **common}.items(), prompt_only.items())
+        for node in (V1, sampler_node.TelaRef2VASampler):
+            self.assertFalse([i["id"] for i in node.define_schema().inputs
+                              if i["id"].startswith(("video_megapixels", "video_prompt_only"))])
+
+    def test_the_node_passes_on_only_what_is_set(self):
+        defaults = {f"{field}_{n}": value for n in range(16)
+                    for field, value in (("video_megapixels", 0.0), ("video_prompt_only", False))}
+        self.assertEqual(V2.execute(**defaults).args[0], {"include_guide_audio": False})
+        changed = dict(defaults, video_megapixels=.46, video_megapixels_0=.1, video_prompt_only_0=True, video_prompt_only_15=True)
+        self.assertEqual(V2.execute(**changed).args[0], {
+            "include_guide_audio": False, "video_megapixels": .46,
+            "video_settings": {0: {"megapixels": .1, "prompt_only": True}, 15: {"prompt_only": True}}})
+
+    def test_tela_gets_the_settings_of_the_connected_videos_in_their_order(self):
+        # Slots 2 and 11 are connected, with slot 0 in the first case. The settings of slot 1 have no video.
+        more = {"additional_reference_videos": sockets("video", {1: video(2), 10: video(3)})}
+        settings = dict(video_megapixels=.46, video_megapixels_1=9, video_prompt_only_1=True, video_megapixels_2=.1,
+                        video_prompt_only_11=True)
+        for first, areas, prompt_only in ((video(1), [(1, .46), (2, .1), (3, .46)], "g2"),
+                                          (None, [(2, .1), (3, .46)], "g1")):
+            references = V2.execute(reference_video=first, **more, **settings).args[0]
+            with self.subTest(videos=len(areas)):
+                job = dict(written_media(references))
+                self.assertEqual((job["guide_megapixels"], job["prompt_refs"]), ([area for _, area in areas], prompt_only))
+                for abi in (4, 5):
+                    self.assertEqual([(guide.shade, guide.area) for guide in native_media(references, abi).guides], areas)
+
+    def test_prompt_only_pictures_and_videos_share_one_option(self):
+        references = V2.execute(
+            reference_images={"ref_image_0": frames(1, count=1), "ref_image_1": frames(2, count=1)}, prompt_only_1=True,
+            reference_video=video(3), additional_reference_videos={"video_0": video(4)}, video_prompt_only_0=True).args[0]
+        self.assertEqual(dict(written_media(references))["prompt_refs"], "s1,g0")
+        self.features.return_value = install.runtime_features("0.5.19", 5)
+        with self.assertRaisesRegex(ValueError, "Prompt Only .* v0.5.20"):
+            written_media(V2.execute(reference_video=video(1), video_prompt_only_0=True).args[0])
+
+    def test_settings_without_their_video_change_nothing(self):
+        clips = dict(reference_video=video(1), additional_reference_videos={"video_1": video(2)})
+        for shared in ({}, {"video_megapixels": .46}):
+            with self.subTest(shared=shared):
+                self.assertEqual(
+                    written_media(V2.execute(video_megapixels_1=.1, video_prompt_only_1=True, **shared, **clips).args[0]),
+                    written_media(V2.execute(**shared, **clips).args[0]))
+
+    def test_a_second_pass_shrinks_each_video_to_its_own_area(self):
+        clip = dict(height=320, width=320)
+        references = V2.execute(
+            reference_video=video(1, **clip), additional_reference_videos={"video_0": video(2, **clip), "video_1": video(3, **clip)},
+            video_megapixels=.05, video_megapixels_1=.01).args[0]
+        self.assertEqual([tuple(images.shape[1:3]) for images in encoder_inputs(references)["ref_videos"].values()],
+                         [(224, 224), (96, 96), (224, 224)])
+
+    def test_a_second_pass_shows_prompt_only_videos_to_the_text_encoder_only(self):
+        def encode(*_args, ref_images, ref_videos, ref_audios, **_more):
+            # ComfyUI writes one block per picture, then one per video with its sound, then one per voice.
+            return types.SimpleNamespace(args=([["text", {"minimax_refs": [*ref_images, *ref_videos, *ref_audios]}]], None))
+
+        clips = dict(reference_images={"ref_image_0": frames(1, count=1), "ref_image_1": frames(2, count=1)},
+                     reference_video=video(3, voice(3)), reference_audio=voice(40),
+                     additional_reference_videos=sockets("video", {0: video(4), 10: video(5, voice(5))}))
+        pictures, videos = ["ref_image_0", "ref_image_1"], ["ref_video_0", "ref_video_1", "ref_video_2"]
+        for settings, kept in (({}, [*pictures, *videos]),
+                               ({"video_prompt_only_0": True}, [*pictures, *videos[1:]]),
+                               ({"video_prompt_only_11": True, "prompt_only_0": True}, [pictures[1], *videos[:2]]),
+                               ({"video_prompt_only_2": True}, [*pictures, *videos])):
+            with (self.subTest(settings=settings),
+                  patch.object(sampler_node, "require_h3", return_value=(Mock(execute=encode),)),
+                  patch.object(sampler_node.comfy.sd, "load_clip", create=True), patch.object(sampler_node, "load_vae"),
+                  patch.object(sampler_node, "refine_latent", return_value={}) as refine):
+                sample(V2.execute("Include", **settings, **clips).args[0], "input latent")
+                [(_, meta)] = refine.call_args.args[2]
+                self.assertEqual(meta["minimax_refs"], [*kept, "ref_audio_0"])
 
 
 if __name__ == "__main__":

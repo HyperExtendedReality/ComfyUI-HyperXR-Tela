@@ -88,7 +88,7 @@
 
 | 你想做什么 | 从这里开始 |
 |---|---|
-| 从一段视频取人物和动作，从另一段取场景 | [双视频参考 V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json)。在提示词里写清每段提供什么。示例将 **Video Megapixels** 设为每路 0.23 MP，所有视频共用这个设置。节点默认值仍为 0。 |
+| 从一段视频取人物和动作，从另一段取场景 | [双视频参考 V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json)。在提示词里写清每段提供什么。示例将 **Video Megapixels** 设为每路 0.23 MP，所有视频共用这个设置，也可以用 **Video N Megapixels** 单独设定其中一段。节点默认值仍为 0。 |
 | 给多个角色提供声样 | [四份声样 V2](example_workflows/Tela%20Ref2VA%20Four%20Voices%20V2.json)。**Video Audio** 选 Include 时，带音轨的视频先占用音频编号。模型有时会把声样分给其他角色。 |
 
 - **Ref2VA References V2** 最多接 16 段参考视频和 16 份独立声样。独立二采和 Segment Sampler 也能使用多路参考。V1 的接口保持不变。[参考素材与编号](#连接多个-lora-和参考素材)
@@ -492,7 +492,7 @@ Ideogram、放大器和 Viggle 每次单独启动 Tela 命令行进程，不使�
 | **两路及以上独立参考音频** | Ref2VA 一采，**Tela Ref2VA References V2** 最多接 16 路。断开 Keep Audio 后，Tela 可以根据多段参考生成音轨。 | v0.5.8 或更新的已验收版本（ABI 5） |
 | **Audio Mode 与局部音频锁定** | 一采。在 V2 采样节点上选择生成音频、固定音轨或静音，也可只保留固定音轨的一段。 | Audio Mode 支持所有已验收版本。锁定时间需要 v0.5.19 或更新版本 |
 | **两段及以上参考视频** | Ref2VA 一采，**Tela Ref2VA References V2** 最多接 16 段。 | v0.5.1 或更新的已验收版本（ABI 4 或 5） |
-| **参考视频的像素面积** | 一采和二采，在 **Tela Ref2VA References V2** 的高级选项里设置 **Video Megapixels**。 | 一采需要 v0.5.1 或更新的已验收版本（ABI 4 或 5） |
+| **参考视频的像素面积和 Prompt Only** | 一采和二采。在 **Tela Ref2VA References V2** 的高级选项里，**Video Megapixels** 设定全部视频的面积，**Video N Megapixels** 和 **Video N Prompt Only** 只作用于其中一段。 | 像素面积：一采需要 v0.5.1 或更新的已验收版本（ABI 4 或 5）。Prompt Only 需要 v0.5.20 或更新版本 |
 | **加速 LoRA 与 AV Latent 二阶段放大** | 支持 Pika 六步和多 LoRA 独立调权重。`auto` 按主模型选择 `fold` 或 `branch`。放大一采视频 latent，同时把一采音频带入二采。 | 所有已验收版本 |
 | **[主机内存与性能提示](#主机内存与性能提示)** | V2 可预加载文本编码器和 VAE、设置系统内存预算。采样日志提示权重映射、文本编码器换出和 LoRA 性能。 | 预加载支持所有已验收版本。自定义 RAM 预算需要 v0.5.16 或更新的已适配版本。 |
 | **原生放大** | FL2VA / Ref2VA V2 从 `empty latent` 起步。使用 H3 3D-Conv 放大，前后共用模型和 LoRA。 | v0.5.20、v0.5.22、v0.5.23、v0.5.24、v0.5.25、v0.5.26 和 v0.6.1 |
@@ -970,6 +970,7 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 - **参考视频和音频**。**Reference Video (Ref2VA)** 接收一段引导视频，提示词用 `<Video 1>` 指代。在 **Tela Ref2VA References V2** 上，接入后会显示更多插口，最多接 16 段，按插口顺序从 `<Video 2>` 继续编号，跳过未接的插口。请在提示词里写明每段视频提供什么，例如 `<Video 1>` 里的女子站在 `<Video 2>` 的街道上。只写编号时，成片可能只重复其中一段。每多接一段参考视频，耗时都会增加。`input latent` 模式下增加得更多，因为 ComfyUI 读取大视频时使用的尺寸比 Tela 更大。独立二采和续接回放会按需读取多路文件视频的画面。选择 **Include** 时会先读取各段伴音，可能增加读取时间。上游已解码的 `IMAGE` 批次或内存视频仍会占用内存。双视频示例把 **Video Megapixels** 设为每路 0.23 MP，减少编码时的画面数据量。接 `VIDEO` 时读取各自的帧率并转为 24 fps。用 VideoHelperSuite 将其他帧率的素材载入为 `IMAGE` 时，请把 **force_rate** 设为 24。**Reference Audio (Ref2VA)** 需搭配参考图或引导视频。接入第一份后会显示更多插口，**Tela Ref2VA References V2** 最多接 16 路独立参考音频，原版采样器和 **Tela Ref2VA References** 最多 3 路。从 `empty latent` 开始采样时，两路及以上需要 Tela ABI 5 运行时。
 - **视频伴音**。在 **Tela Ref2VA References V2** 里将 **Video Audio** 设为 **Ignore** 时，独立声样始终从 `<Audio 1>` 开始。选 **Include** 且视频有音轨时，伴音占用 `<Audio 1>`，声样从 `<Audio 2>` 开始。视频没有音轨或接入 `IMAGE` 批次时，声样仍从 `<Audio 1>` 开始。接多段视频时，每段带音轨的视频按视频顺序各占一个编号，声样接在其后。想忽略其中一段的伴音，可将它的画面以 24 fps 的 `IMAGE` 批次接入。**Reference Audio** 标签仅表示独立声样的接线顺序。想在成片保留原声，可把 **Get Video Components** 的 **audio** 输出接到 **Keep Audio**。
 - **参考视频的像素面积**。在 **Tela Ref2VA References V2** 的高级选项里用 **Video Megapixels** 设定模型读取全部参考视频时的像素面积。1 MP 是 1024 × 1024 像素，每段视频最多读取约 1 MP。`empty latent` 模式下，Tela 把每段视频缩放到该面积，较小的视频也会放大，0 表示 0.23。`input latent` 模式下，较大的视频先缩小到该面积，再交给 ComfyUI 编码，较小的视频保持原尺寸。设为 0 时尺寸由 ComfyUI 决定，短边最大 768 像素。例如 1080p 参考视频在 0 时按 1344 × 768 读取，在 0.23 时按 640 × 384 读取。
+- **逐段参考视频的面积与 Prompt Only**。同样在高级选项里，每段已接入的视频各有 **Video N Megapixels** 和 **Video N Prompt Only**。断开其他视频后，设置仍跟着自己的视频。例外：子图把整组视频插口引出时，里面的节点看不到外面的连线，在外面断开视频后请核对各段设置。**Video N Megapixels** 单独设定这一段的像素面积，0 表示沿用 **Video Megapixels**。**Video N Prompt Only** 只把这段视频送入文本编码器，提示词里要写明从中取什么。它的画面和伴音不再作为参考，生成更快，所有 `<Video N>` 和 `<Audio N>` 的编号不变。两项设置对二采和 **Tela Segment Sampler** 的续接段同样有效。Prompt Only 需要 Tela v0.5.20 或更新版本。
 - **旧版参考输入**。原版采样器和 **Tela Ref2VA References** 只接一份独立声样时，该声样会替代视频伴音。接两到三份且有伴音时，声样排在伴音之后。
 - **多份声样**。接两份及以上声样时，模型不会稳定地按提示词里的编号把声样分给对应角色。用 Tela v0.5.25 实测，四个人搭配四份声样时，每个人的声音都与外形相称，与提示词指定哪一份无关。只接一份时，说话人的音高通常会接近这份声样，但两者差别很大时做不到，例如让年轻女性用男低音。最看重某一份音色时，请只接那一份。
 - **Ref2VA 锁定首尾帧**。原版采样节点可接 **First Frame (Ref2VA)** 或 **Last Frame (Ref2VA)**，V2 在 **Tela Ref2VA References** 里接 **First Frame** 和 **Last Frame**。`empty latent` 模式下，Tela 把首尾帧追加在普通参考图之后并钉在指定帧上。普通参考图最多 9 张，仍从 `<Picture 1>` 开始编号。可以继续接入引导视频，也可在 **Persona Pack** 填已有 RefMod 的名称或路径。一采单独锁帧需要 Tela v0.5.1 或更新版本，与普通参考图混用需要 v0.5.8 或更新版本。`input latent` 模式下，ComfyUI 把首尾帧作为 H3 引导帧加进参考条件。**Persona Pack** 仅用于带锁帧的一采。

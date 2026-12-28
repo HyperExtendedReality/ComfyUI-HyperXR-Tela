@@ -144,6 +144,12 @@ class GuideVideoTest(unittest.TestCase):
             self.assertTrue(all(ref() is None for ref in refs))
             self.assertEqual([v.log[-1][0] for v in guides], [63, 79, 63])
 
+    def test_multi_file_replay_shrinks_each_video_to_its_own_area(self):
+        guides = [constant(1, 24, size=(64, 64)) for _ in range(3)]
+        videos, _ = sampler_node.replay_guides(guides, 22, [0, .001, .002], False)
+        self.assertEqual([v.log for v in guides], [[], [], []])
+        self.assertEqual([tuple(images.shape[:3]) for images in videos.values()], [(22, 64, 64), (22, 32, 32), (22, 48, 48)])
+
     def test_multi_file_replay_accepts_batches_and_checks_cancel_between_files(self):
         batch = constant(1, 24).get_components()
         videos, tracks = sampler_node.replay_guides(

@@ -209,6 +209,60 @@ const app = { registerExtension(ext) { extension = ext; } };
     assert.deepEqual(visible().slice(2), Array.from({ length: 9 }, (_, i) => [`size_mode_${i}`, `prompt_only_${i}`]).flat());
     assert.equal(node.widgets.find(w => w.name === "size_mode_8").label, "Picture 9 Size");
     assert.deepEqual(node.widgets.map(w => w.name), names);
+    // The per-video controls work alike. Slot 0 is Reference Video, which ComfyUI never moves.
+    const clips = Object.assign(new SlotNode(), { type: "MieTelaRef2VAReferencesV2", inputs: [
+        { name: "reference_video", link: null },
+        { name: "additional_reference_videos", type: "COMFY_AUTOGROW_V3", link: null },
+        ...[0, 1, 2].map(i => ({ name: `additional_reference_videos.video_${i}`, link: null })),
+    ], widgets: [{ name: "video_megapixels", value: 0 }] });
+    for (let i = 0; i < 16; i++) {
+        clips.widgets.push({ name: `video_megapixels_${i}`, value: 0, label: `Video ${i + 1} Megapixels` },
+                           { name: `video_prompt_only_${i}`, value: false, label: `Video ${i + 1} Prompt Only` });
+    }
+    const order = clips.widgets.map(w => w.name);
+    const shown = () => clips.widgets.filter(w => !w.hidden).map(w => w.label ?? w.name);
+    const named = (...numbers) => ["video_megapixels", ...numbers.flatMap(n => [`Video ${n} Megapixels`, `Video ${n} Prompt Only`])];
+    const settings = i => [`video_megapixels_${i}`, `video_prompt_only_${i}`].map(name => clips.widgets.find(w => w.name === name));
+    const values = (...slots) => slots.map(i => settings(i).map(w => w.value));
+    const connect = (...links) => {
+        [0, 2, 3, 4].forEach((input, i) => { clips.inputs[input].link = links[i] ?? null; });
+        clips.onConnectionsChange();
+    };
+    clips.onNodeCreated();
+    assert.deepEqual(shown(), []);
+    connect(1, 2, 3);
+    assert.deepEqual(shown(), named(1, 2, 3));
+    [[0, .1, false], [1, .2, false], [2, .3, true]].forEach(([i, area, promptOnly]) => {
+        [area, promptOnly].forEach((value, j) => { settings(i)[j].value = value; });
+    });
+    // Without the second video, the third one moves up, and its settings go along.
+    connect(1, null, 3);
+    connect(1, 3);
+    assert.deepEqual(values(0, 1, 2), [[.1, false], [.3, true], [0, false]]);
+    assert.deepEqual(shown(), named(1, 2));
+    // Without the first video, the other one stays in its socket and becomes Video 1.
+    connect(null, 3);
+    assert.deepEqual(values(0, 1), [[.1, false], [.3, true]]);
+    assert.deepEqual(shown(), named(1));
+    assert.equal(settings(1)[0].label, "Video 1 Megapixels");
+    clips.onConfigure();
+    assert.deepEqual(values(0, 1), [[.1, false], [.3, true]]);
+    // Dragged to Reference Video, the wire has a new link id and the same source.
+    clips.getInputLink = i => ({ origin_id: { 3: 30, 4: 30, 5: 50 }[clips.inputs[i].link], origin_slot: 0 });
+    clips.onConnectionsChange();
+    connect(4);
+    assert.deepEqual(values(0, 1), [[.3, true], [0, false]]);
+    connect(4, 5);
+    assert.deepEqual(values(0, 1), [[.3, true], [0, false]]);
+    // A subgraph can take all sockets of the group, but not Reference Video.
+    connect(4);
+    clips.inputs[1].link = 9;
+    clips.onConnectionsChange();
+    assert.deepEqual(shown(), named(...Array.from({ length: 16 }, (_, i) => i + 1)));
+    connect();
+    assert.deepEqual(shown(), named(...Array.from({ length: 15 }, (_, i) => i + 1)));
+    assert.equal(settings(0)[0].hidden, true);
+    assert.deepEqual(clips.widgets.map(w => w.name), order);
     // The original References node has no slot widgets and keeps working without them.
     class PlainNode {}
     refs.beforeRegisterNodeDef(PlainNode, { name: "MieTelaRef2VAReferences" });

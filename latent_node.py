@@ -224,10 +224,10 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                     preview_settings=None, window_settings=None, strict_runtime_options=False, pins=(), refmods=(),
                     residency_policy=AUTOMATIC, native_upscale=None, return_audio_latent=False, host_options=None,
                     cfg=1.0, negative_prompt="", include_guide_audio=True, keep_comfy_models=False, canvas=None, extend=None,
-                    picture_megapixels=(), prompt_refs=(), controlnet=None):
+                    picture_megapixels=(), prompt_refs=(), prompt_guides=(), controlnet=None):
     executable = find_executable()
-    if prompt_refs and "prompt_refs" not in executable_features(executable):
-        raise ValueError(f"Prompt Only reference pictures require Tela v0.5.20 or newer. {UPGRADE_TELA_HINT}")
+    if (prompt_refs or prompt_guides) and "prompt_refs" not in executable_features(executable):
+        raise ValueError(f"Prompt Only references require Tela v0.5.20 or newer. {UPGRADE_TELA_HINT}")
     if native_upscale:
         features = executable_features(executable)
         require_stage2_warmup(native_upscale, features)
@@ -268,8 +268,9 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                          controlnet={key: controlnet[key] for key in ("strength", "start", "end")})
         if any(picture_megapixels):
             media["reference_megapixels"] = picture_megapixels
-        if prompt_refs:
-            media["prompt_refs"] = ",".join(f"s{index}" for index in prompt_refs)
+        if prompt_refs or prompt_guides:
+            media["prompt_refs"] = ",".join([*(f"s{index}" for index in prompt_refs),
+                                             *(f"g{index}" for index in prompt_guides)])
         if cfg != 1.0:
             media["cfg"] = cfg
         if negative_prompt:

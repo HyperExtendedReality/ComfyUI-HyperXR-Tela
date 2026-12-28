@@ -596,6 +596,18 @@ class SegmentTest(unittest.TestCase):
             self.assertFalse(render.call_args.kwargs["include_guide_audio"])
             self.assertTrue(render.call_args.kwargs["audio_mode"].startswith("forced:0ms-"))
 
+    def test_every_segment_kind_keeps_the_settings_of_each_video(self):
+        refs = dict(reference_video=object(), video_settings={0: {"megapixels": .1, "prompt_only": True}})
+        with (patch.object(segment, "audio_continuation_path", return_value="replay"),
+              patch.object(segment, "silent_history", return_value=torch.zeros(1, 32, 2, 37)),
+              patch.object(segment, "sample_h3", side_effect=self.fake) as render):
+            self.run_node(references=refs)
+            for mode in ("audio_only", "audio_video", "video_only"):
+                self.run_node(previous=latent(7), history_frames=22, continuation_mode=mode, references=refs)
+        self.assertEqual([call.kwargs["start_from"] for call in render.call_args_list], ["empty latent"] + ["input latent"] * 3)
+        for call in render.call_args_list:
+            self.assertEqual(call.kwargs["video_settings"], refs["video_settings"])
+
     def test_silent_history_uses_vae_and_the_h3_time_grid(self):
         def encode(vae, track):
             wave = track["waveform"]

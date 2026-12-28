@@ -184,7 +184,8 @@ class CanvasTests(unittest.TestCase):
     def test_legacy_reference_contract(self):
         self.assertNotIn("canvas", v2.TelaFL2VAReferences.execute().args[0])
         self.assertNotIn("canvas", [p.id for p in v2.TelaRef2VAReferences.define_schema().inputs])
-        for cls, later in ((v2.TelaRef2VAReferencesV2, ["additional_reference_videos", "video_megapixels"]),
+        videos = [f"{field}_{n}" for n in range(16) for field in ("video_megapixels", "video_prompt_only")]
+        for cls, later in ((v2.TelaRef2VAReferencesV2, ["additional_reference_videos", "video_megapixels", *videos]),
                            (v2.TelaFL2VAReferences, [])):
             c = make()
             self.assertIs(cls.execute(canvas=c).args[0]["canvas"], c)
