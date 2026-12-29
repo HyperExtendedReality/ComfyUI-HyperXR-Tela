@@ -206,6 +206,7 @@ class ExtendSettingsNodeTests(unittest.TestCase):
                 self.assertTrue(torch.equal(saved["video"], video[0]))
                 if "audio" in names:
                     self.assertTrue(torch.equal(saved["audio"], sound[0]))
+                del saved
         self.assertEqual(self.written, [], "nothing is decoded or encoded")
 
     def test_a_latent_that_cannot_fill_the_anchor_or_comes_with_audio_is_refused(self):
