@@ -880,14 +880,16 @@ for (const file of graphs) {
         assert.equal(source(canvas, "height", 1), resolution, file);
         const portrait = resolution.widgets_values[0] === "9:16 (Portrait Widescreen)";
         const [w, h] = portrait ? [544, 960] : [960, 544];
+        // The sound of a latent tail lines up with the join when its source has 39 + 51 n frames.
+        const [seconds, length] = file === "Tela Extend Latent V2.json" ? [5.8, 141] : [5, 124];
         assert.deepEqual(resolution.widgets_values, [portrait ? "9:16 (Portrait Widescreen)" : "16:9 (Widescreen)", 0.5, 32], file);
-        assert.deepEqual(canvas.widgets_values, [w, h, 124], file);
+        assert.deepEqual(canvas.widgets_values, [w, h, length], file);
         const frames = source(canvas, "length", 1);
         assert.equal(frames.type, "ComfyMathExpression", file);
         assert.equal(frames.widgets_values[0], "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17", file);
         const duration = source(frames, "values.a", 0);
         assert.equal(duration.type, "PrimitiveFloat", file);
-        assert.deepEqual(duration.widgets_values, [5], file);
+        assert.deepEqual(duration.widgets_values, [seconds], file);
         for (const node of graph.nodes) {
             if (node.type === "CreateVideo") assert.equal(node.widgets_values[0], 24, file);
             if (node.type === "ImageScale") {
@@ -917,6 +919,29 @@ for (const file of graphs) {
         const port = name => settings.inputs.find(p => p.name === name);
         assert.equal(nodes.get(graph.links.find(l => l[0] === port("source").link)[1]).type, "LoadVideo", file);
         assert.equal(port("audio").link, null, file);
+        assert.ok(graph.nodes.some(n => n.type === "MarkdownNote" &&
+            /中文[\s\S]+at = 0[\s\S]+English[\s\S]+at = 0/.test(n.widgets_values[0])), file);
+    }
+    if (file === "Tela Extend Latent V2.json") {
+        // B continues from the AV Latent of A. One integer sets the locked frames and the frames that the join trims.
+        const source = (node, name, slot) => {
+            const edge = graph.links.find(l => l[0] === node.inputs.find(p => p.name === name).link);
+            assert.equal(edge[2], slot, file + " " + name);
+            return nodes.get(edge[1]);
+        };
+        const settings = graph.nodes.find(n => n.type === "MieTelaExtendSettings");
+        const join = graph.nodes.find(n => n.type === "MieTelaJoinH3Segments");
+        const a = source(join, "images_a", 2), b = source(join, "images_b", 2);
+        assert.deepEqual([source(join, "audio_a", 1), source(join, "audio_b", 1)], [a, b], file);
+        assert.equal(source(settings, "source", 3), a, file);
+        assert.equal(sourceOptions(b), settings, file);
+        assert.equal(sourceOptions(a), sourceOptions(settings), file);
+        for (const name of ["model", "samples"]) assert.equal(source(a, name, 0), source(b, name, 0), file);
+        const overlap = source(settings, "frames", 0);
+        assert.equal(source(join, "overlap_frames", 0), overlap, file);
+        assert.equal(overlap.widgets_values[0], 39, file);
+        assert.deepEqual(settings.widgets_values, ["tail", 39, 0, true, false], file);
+        assert.deepEqual(settings.widgets_values, Object.values(settings.widgets_values_named), file);
         assert.ok(graph.nodes.some(n => n.type === "MarkdownNote" &&
             /中文[\s\S]+at = 0[\s\S]+English[\s\S]+at = 0/.test(n.widgets_values[0])), file);
     }

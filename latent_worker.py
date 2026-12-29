@@ -578,10 +578,12 @@ def latent_upscaler_argument(spec):
 
 
 def extend_argument(clip, spec):
-    """<clip>:<frames>[:at=<index>][:no-audio][:soft], the spelling of --extend."""
+    """<clip>:<frames>[:at=<index>][:tail|:head][:no-audio][:soft], the spelling of --extend."""
     value = f"{clip}:{spec['frames']}"
     if spec.get("at"):
         value += f":at={spec['at']}"
+    if spec.get("anchor"):  # Only a latent has it. The node cuts the anchor out of a clip itself.
+        value += f":{spec['anchor']}"
     if not spec.get("include_audio", True):
         value += ":no-audio"
     if spec.get("soft"):

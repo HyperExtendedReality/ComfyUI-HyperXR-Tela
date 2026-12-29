@@ -242,6 +242,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             raise ValueError(f"H3 Canvas with Native Upscale requires a mask and Tela v0.5.24 or newer. {UPGRADE_TELA_HINT}")
     if extend and "extend" not in executable_features(executable):
         raise ValueError(f"Tela Extend Settings requires Tela v0.5.22 or newer. {UPGRADE_TELA_HINT}")
+    if any("anchor" in spec for spec in extend or ()) and "extend_latent" not in executable_features(executable):
+        raise ValueError(f"A LATENT source in Tela Extend Settings requires Tela v0.6.1 or newer. {UPGRADE_TELA_HINT}")
     if controlnet and "controlnet" not in executable_features(executable):
         raise ValueError(f"Tela ControlNet Settings requires Tela v0.5.20 or newer. {UPGRADE_TELA_HINT}")
     gate_reblock_reuse(executable, window_settings)
@@ -261,7 +263,8 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         media = {}
         if extend:
             media["extend"] = [{"clip": worker_file(spec["clip"], work),
-                                **{key: spec[key] for key in ("frames", "at", "include_audio", "soft")}} for spec in extend]
+                                **{key: spec[key] for key in ("frames", "at", "include_audio", "soft", "anchor") if key in spec}}
+                               for spec in extend]
         if controlnet:
             media.update(controlnet_model=str(Path(controlnet["model"]).resolve()),
                          control=worker_file(controlnet["control"], work),

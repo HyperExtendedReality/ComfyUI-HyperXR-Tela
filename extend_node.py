@@ -5,15 +5,18 @@ import math
 
 import torch
 from comfy_api.latest import InputImpl, Types, io
+from safetensors.torch import save_file
 
 from .backend import H3_FPS, allocate_comfy_task_directory, reference_frame_indices
 from .cli_media import _components_to_file
+from .refine_request import matches_audio_grid, split_latents, video_geometry
 from .sampler_v2 import settings_schema
 
 logger = logging.getLogger(__name__)
 
 ANCHOR_ENDS = ["tail", "head"]
 ANCHOR_CLIP = "anchor.mkv"
+ANCHOR_LATENT = "anchor.safetensors"
 
 
 def on_frame_grid(frames):
@@ -159,16 +162,43 @@ def audio_slice(track, start, count, origin=0.0):
     return {"waveform": wave.contiguous(), "sample_rate": rate}
 
 
+def write_latent(samples, frames, anchor, include_audio):
+    """The whole latent in Tela's file format, because Tela cuts the anchor out of it. Return its path and tensor names."""
+    video, audio = split_latents(samples)
+    count = video_geometry(video)[2]
+    anchor_plan(count, H3_FPS, frames, anchor)  # Tela would lock fewer frames without an error.
+    tensors = {"video": video}
+    if audio is not None and include_audio:
+        if anchor == "tail" and not matches_audio_grid(audio, count):
+            raise ValueError("The picture and the sound of this LATENT have different lengths, so Tela would lock the wrong "
+                             "part of the sound. Combine the two latents of the same segment, or turn off Include Audio.")
+        tensors["audio"] = audio
+    path = allocate_comfy_task_directory("mie-tela-extend-") / ANCHOR_LATENT
+    save_file({name: tensor[0].detach().to("cpu", torch.float32).contiguous() for name, tensor in tensors.items()},
+              path, metadata={"format": "tela_av_latent_v1", "family": "h3"})
+    return path, tensors.keys()
+
+
+def add_anchor(options, **spec):
+    """--extend is repeatable: each chained node adds its anchor."""
+    options = options or {}
+    return io.NodeOutput({**options, "extend": [*(options.get("extend") or ()), spec]})
+
+
 class TelaExtendSettings(io.ComfyNode):
     """Pass the anchor clip and its lock settings to the V2 samplers through the options chain."""
 
     @classmethod
     def define_schema(cls):
         schema = settings_schema("MieTelaExtendSettings", "Tela Extend Settings", [
-            io.MultiType.Input("source", types=[io.Video, io.Image], display_name="Source",
-                               tooltip="The clip to continue: a VIDEO, or an IMAGE batch at 24 fps with the optional AUDIO."),
+            io.MultiType.Input("source", types=[io.Video, io.Image, io.Latent], display_name="Source",
+                               tooltip="The clip to continue: a VIDEO, an IMAGE batch at 24 fps with the optional AUDIO, or a "
+                                       "sampler's LATENT, which needs no decoding. A LATENT needs Tela v0.6.1 and the width and "
+                                       "height of the new video. AV Latent also brings the sound, which lines up exactly when "
+                                       "the source has 90, 141, 192, 243… frames (51 × n + 39)."),
             io.Audio.Input("audio", optional=True,
-                           tooltip="Soundtrack of an IMAGE batch. When connected, it also replaces a VIDEO's own track."),
+                           tooltip="Soundtrack of an IMAGE batch. When connected, it also replaces a VIDEO's own track. "
+                                   "Leave it empty for a LATENT."),
             io.Combo.Input("anchor", options=ANCHOR_ENDS, default="tail",
                            tooltip="Which end of the source Tela locks. tail continues the clip; head leads into it."),
             io.Int.Input("frames", default=39, min=5, max=4096, step=17,
@@ -181,17 +211,27 @@ class TelaExtendSettings(io.ComfyNode):
                              tooltip="Lock the anchor's soundtrack together with its frames."),
             io.Boolean.Input("soft", default=False,
                              tooltip="Guide the frames instead of locking them. Allows any offset, native upscale and an H3 "
-                                     "Canvas without FaceFix."),
+                                     "Canvas without FaceFix. With a LATENT, native upscale works only as upscale_only or "
+                                     "same_size."),
         ])
         schema.description = ("Continue a clip with Tela's --extend: a V2 sampler's video from empty latent locks the anchor "
                               "frames at the output frame set by at, or with soft only follows them. Chain several nodes for "
                               "more than one anchor, for example the tail of one clip at frame 0 and the head of another at "
-                              "the end. Requires Tela v0.5.22 or newer.")
+                              "the end. Requires Tela v0.5.22 or newer, or v0.6.1 for a LATENT.")
         return schema
 
     @classmethod
     def execute(cls, source, anchor="tail", frames=39, at=0, include_audio=True, soft=False, audio=None, options=None):
         validate_anchor_settings(anchor, frames, at, include_audio, soft)
+        if isinstance(source, dict):
+            if audio is not None:
+                raise ValueError("Tela Extend Settings takes AUDIO only with a VIDEO or IMAGE source. Disconnect it and use "
+                                 "AV Latent, which brings its own sound.")
+            clip, tensors = write_latent(source, frames, anchor, include_audio)
+            logger.info("[Mie-Tela] Extend anchor: %d frames from the %s of the latent%s.",
+                        frames, anchor, " with audio" if "audio" in tensors else "")
+            return add_anchor(options, clip=str(clip), frames=frames, at=at, include_audio=include_audio, soft=soft,
+                              anchor=anchor)
         # A connected AUDIO belongs to the whole clip.
         part, offset, origin = anchor_part(source, frames, anchor) if audio is None else (source, 0, 0.0)
         try:
@@ -208,7 +248,4 @@ class TelaExtendSettings(io.ComfyNode):
                             clip)
         logger.info("[Mie-Tela] Extend anchor: %d frames from the %s of the source at %g fps%s.",
                     frames, anchor, fps, " with audio" if anchor_audio is not None else "")
-        spec = {"clip": str(clip), "frames": frames, "at": at, "include_audio": include_audio, "soft": soft}
-        # --extend is repeatable: each chained node adds its anchor.
-        anchors = [*((options or {}).get("extend") or ()), spec]
-        return io.NodeOutput({**(options or {}), "extend": anchors})
+        return add_anchor(options, clip=str(clip), frames=frames, at=at, include_audio=include_audio, soft=soft)
