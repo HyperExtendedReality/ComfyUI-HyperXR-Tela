@@ -1040,8 +1040,10 @@ def populate_media(inputs, abi, guide, fps, guide_sound, guide_rate, sound, soun
             guides = [(clip, None, 0) for clip, _, _ in guides]
         if abi >= 4:
             video_type = GuideVideoV5 if abi == 5 else GuideVideo
+            # One area for all guides or a list with one per guide.
+            areas = guide_megapixels if isinstance(guide_megapixels, list) else [guide_megapixels] * len(guides)
             inputs.guides = (video_type * len(guides))(*(
-                guide_video(video_type, fps, guide_megapixels, *clip) for clip in guides))
+                guide_video(video_type, fps, area, *clip) for clip, area in zip(guides, areas)))
             inputs.guide_count = len(guides)
         elif more_guides:
             raise ValueError(f"More than one reference video requires Tela v0.5.1 (H3 ABI 4) or newer. {UPGRADE_TELA_HINT}")

@@ -191,13 +191,15 @@ class ReplayVideos(Mapping):
         if isinstance(source, torch.Tensor):
             return source
         components = decode_guide(source, self.frames, sound=False)
-        return video_at_h3_fps(components, self.frames, self.megapixels)
+        return video_at_h3_fps(components, self.frames, self.megapixels[key])
 
 
 def replay_guides(guides, frames, megapixels, include_audio):
+    """megapixels is one area for all guides or a list with one per guide."""
+    areas = megapixels if isinstance(megapixels, list) else [megapixels] * len(guides)
     videos, sounds = {}, {}
     lazy = False
-    for i, video in enumerate(guides):
+    for i, (video, area) in enumerate(zip(guides, areas)):
         name = f"ref_video_{i}"
         if (len(guides) > 1 and type(video) is InputImpl.VideoFromFile
                 and (not include_audio or hasattr(video, "as_cropped"))):
@@ -209,12 +211,12 @@ def replay_guides(guides, frames, megapixels, include_audio):
             audio = guide_soundtrack(video) if include_audio else None
         else:
             components = decode_guide(video, frames, sound=include_audio, whole_sound=True)
-            videos[name] = video_at_h3_fps(components, frames, megapixels)
+            videos[name] = video_at_h3_fps(components, frames, area)
             audio = components.audio if include_audio else None
             del components
         if audio is not None:
             sounds[f"ref_video_audio_{i}"] = audio
-    return (ReplayVideos(videos, frames, megapixels) if lazy else videos), sounds
+    return (ReplayVideos(videos, frames, dict(zip(videos, areas))) if lazy else videos), sounds
 
 
 def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, sound, *,
@@ -524,6 +526,7 @@ def validate_extend(anchors, *, start_from):
 PICTURE_SIZE_MODES = ("auto", "max", "custom")
 MAX_REFERENCE_SHORT_EDGE = 2048
 _PICTURE_SLOT = re.compile(r"^(size_mode|megapixels|prompt_only)_(\d+)$")
+_VIDEO_SLOT = re.compile(r"^video_(megapixels|prompt_only)_(\d+)$")
 
 
 def ref_short_edge_megapixels(width, height):
@@ -572,6 +575,30 @@ def reference_picture_options(settings, reference_images, pictures, offset=0):
     return megapixels, prompt_refs
 
 
+def video_settings(inputs):
+    """Take the per-video controls out of a References node's inputs and keep those that are set."""
+    settings = {}
+    for key in [key for key in inputs if _VIDEO_SLOT.match(key)]:
+        field, number = _VIDEO_SLOT.match(key).groups()
+        value = inputs.pop(key)
+        if value:
+            settings.setdefault(int(number), {})[field] = value
+    return settings
+
+
+def reference_video_options(settings, reference_video, more_videos, megapixels):
+    """The area of the guides and the 0-based indices of prompt-only guides.
+
+    The shared area stays one value, or becomes a list with one per guide when a guide has its own.
+    """
+    numbers = [0] if reference_video is not None else []
+    numbers.extend(number + 1 for number in ordered_reference_numbers(more_videos))
+    slots = [settings.get(number, {}) for number in numbers]
+    if any("megapixels" in slot for slot in slots):
+        megapixels = [slot.get("megapixels", megapixels) for slot in slots]
+    return megapixels, [index for index, slot in enumerate(slots) if slot.get("prompt_only")]
+
+
 def validate_controlnet(spec, *, start_from):
     """Check what the plugin needs for a ControlNet render; Tela reports the settings it cannot combine with one."""
     if start_from != "empty latent":
@@ -588,7 +615,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
               text_encoder=None, video_vae=None, audio_vae=None, *, allow_auto_vae=False, vae_tileshare=False,
               force_single_pass=False, sigmas=None, sampler_override=None, attention_mode="default", scheduler="default",
               audio_shift=AUDIO_SHIFT, custom_vram_budget="", live_preview=False, additional_reference_audio=None,
-              additional_reference_videos=None, video_megapixels=0.0,
+              additional_reference_videos=None, video_megapixels=0.0, video_settings=None,
               preview_interval=PREVIEW_DEFAULTS["interval"], preview_size=PREVIEW_DEFAULTS["size"],
               preview_frames=PREVIEW_DEFAULTS["frames"], preview_fps=PREVIEW_DEFAULTS["fps"],
               preview_decoder=PREVIEW_DEFAULTS["decoder"], window_settings=None, strict_runtime_options=False,
@@ -715,6 +742,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     extra = ordered_reference_pictures(reference_images)
     guides = [clip for clip in (reference_video, *ordered_reference_pictures(additional_reference_videos))
               if clip is not None]
+    video_megapixels, prompt_guides = reference_video_options(video_settings or {}, reference_video,
+                                                              additional_reference_videos, video_megapixels)
     lock_first, lock_last = frame_locks or (None, None)
     locked = model_type == "Ref2VA" and (lock_first is not None or lock_last is not None)
     validate_reference_inputs(model_type, primary_picture=reference_image is not None,
@@ -797,7 +826,7 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         latent, audio, images = generate_latent(
             checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
-            picture_megapixels=picture_megapixels, prompt_refs=prompt_refs,
+            picture_megapixels=picture_megapixels, prompt_refs=prompt_refs, prompt_guides=prompt_guides,
             text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images and decode_images,
             vae_tileshare=vae_tileshare, force_single_pass=force_single_pass, spark=spark,
             explicit_schedule=explicit_schedule, audio_shift=audio_shift, live_preview=live_preview,
@@ -835,10 +864,11 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                                        vae_cache=vae_cache, audio_references=audio_references, more_guides=more_guides,
                                        video_megapixels=video_megapixels,
                                        include_guide_audio=include_guide_audio, plato_key=plato_key)
-    if prompt_refs:
-        # As in Tela, only the text encoder sees these pictures. ComfyUI writes one block per picture, pictures first.
+    # As in Tela, only the text encoder sees these references. ComfyUI writes one block per picture, then one per video.
+    prompt_blocks = {*prompt_refs, *(len(pictures) + index for index in prompt_guides)}
+    if prompt_blocks:
         positive = [[text, {**meta, "minimax_refs": [block for index, block in enumerate(meta.get("minimax_refs") or ())
-                                                     if index not in prompt_refs]}] for text, meta in positive]
+                                                     if index not in prompt_blocks]}] for text, meta in positive]
     if persona_pack and persona_pack.strip():
         logger.info("Persona Pack applies to empty latent generation with locked frames. Input latent refinement ignores it.")
     if locked:

@@ -21,6 +21,7 @@ latent_worker = load_plugin_module("latent_worker")
 install = load_plugin_module("install")
 
 SLOT_IDS = [f"{field}_{n}" for n in range(9) for field in ("size_mode", "megapixels", "prompt_only")]
+VIDEO_SLOT_IDS = [f"{field}_{n}" for n in range(16) for field in ("video_megapixels", "video_prompt_only")]
 
 
 def picture(width, height):
@@ -32,7 +33,7 @@ class ReferenceSlotSchemaTests(unittest.TestCase):
         legacy = sampler_v2.TelaRef2VAReferences.define_schema().inputs
         current = sampler_v2.TelaRef2VAReferencesV2.define_schema().inputs
         self.assertEqual([port["id"] for port in current[1 + len(legacy):]], ["canvas", "lock_start_s", "lock_end_s", *SLOT_IDS,
-                          "additional_reference_videos", "video_megapixels"])
+                          "additional_reference_videos", "video_megapixels", *VIDEO_SLOT_IDS])
         self.assertFalse(any(port["id"].startswith(("size_mode_", "megapixels_", "prompt_only_")) for port in legacy))
         slots = {port["id"]: port for port in current if port["id"] in SLOT_IDS}
         for n in range(9):

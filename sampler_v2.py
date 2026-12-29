@@ -13,7 +13,7 @@ from .refine_request import AUDIO_SHIFT, H3_FPS, matches_audio_grid, split_laten
 from .residency import normalize_residency
 from .sampler_node import (
     ATTENTION_MODES, BASE_VRAM_BUDGETS, PICTURE_SIZE_MODES, ResidencyPolicyInput, additional_reference_audio_input,
-    parse_gpu_limit, picture_settings,
+    parse_gpu_limit, picture_settings, video_settings,
     model_weight_inputs, persona_pack_input, ref2va_frame_inputs, residency_input, sample_h3, sampler_output_ports,
 )
 
@@ -777,6 +777,27 @@ def picture_slot_inputs():
     return inputs
 
 
+def video_slot_inputs():
+    """Megapixels and Prompt Only for each reference video. Slot 0 is Reference Video, slot N + 1 is video_N.
+
+    js/ref2va_references.js shows the controls of the connected sockets. Those of the other sockets are ignored.
+    """
+    inputs = []
+    for number in range(MAX_REFERENCE_CLIPS):
+        label = f"Video {number + 1}"
+        inputs.extend((
+            io.Float.Input(f"video_megapixels_{number}", display_name=f"{label} Megapixels", default=0.0, min=0.0,
+                           max=16.0, step=0.01, optional=True, socketless=True, advanced=True,
+                           tooltip="Pixel area for this video alone. 0 uses Video Megapixels."),
+            io.Boolean.Input(f"video_prompt_only_{number}", display_name=f"{label} Prompt Only", default=False,
+                             optional=True, socketless=True, advanced=True,
+                             tooltip="Only the text encoder sees the video, for its mood, style or action. Its soundtrack "
+                                     "is not used. Its <Video N> tag still names it in the prompt: describe there what to "
+                                     "take from it. Needs Tela v0.5.20 or newer."),
+        ))
+    return inputs
+
+
 class TelaRef2VAReferencesV2(TelaRef2VAReferences):
     extra_voices = MAX_REFERENCE_CLIPS - 1
 
@@ -810,10 +831,11 @@ class TelaRef2VAReferencesV2(TelaRef2VAReferences):
         schema.inputs.append(io.Float.Input(
             "video_megapixels", display_name="Video Megapixels (0 = Default)", default=0.0, min=0.0, max=16.0,
             step=0.01, optional=True, socketless=True, advanced=True,
-            tooltip="Pixel area at which the model reads every guide video. 1 is 1024 x 1024 pixels. More area "
-                    "is more work. 0 keeps the default, 0.23 in the first pass. A second pass only shrinks "
-                    "videos to this area.",
+            tooltip="Pixel area at which the model reads every guide video that has none of its own. 1 is "
+                    "1024 x 1024 pixels. More area is more work. 0 keeps the default, 0.23 in the first pass. "
+                    "A second pass only shrinks videos to this area.",
         ))
+        schema.inputs.extend(video_slot_inputs())
         return schema
 
     @classmethod
@@ -825,6 +847,9 @@ class TelaRef2VAReferencesV2(TelaRef2VAReferences):
             references["picture_settings"] = settings
         if video_megapixels:
             references["video_megapixels"] = video_megapixels
+        settings = video_settings(references)
+        if settings:
+            references["video_settings"] = settings
         return super().execute(include_guide_audio=video_audio == "Include",
                                **audio_lock_references(lock_start_s, lock_end_s), **references)
 
