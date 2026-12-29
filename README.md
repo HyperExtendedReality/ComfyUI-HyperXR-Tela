@@ -852,7 +852,7 @@ For a manual Git installation, clone the plugin into `ComfyUI/custom_nodes` and 
 
 ### Use a local runtime
 
-**Check Runtime** only checks the current environment. Open **Update Tela** to choose an installation method. Review the current and target versions before confirming. Select **Cancel** or let the 3-minute prompt expire to keep the current runtime. Selections stay on the server and are not shared with workflows.
+**Check Runtime** only checks the current environment. If the runtime managed by the plugin is older than the recommended release for its CUDA build, the result says so. Manual and shared runtimes get no such hint. Open **Update Tela** to choose an installation method. Review the current and target versions before confirming. Select **Cancel** or let the 3-minute prompt expire to keep the current runtime. Selections stay on the server and are not shared with workflows.
 
 - **Install / update** downloads the recommended version for your selected CUDA build. If the connection or download stalls, click **Cancel download** in the panel that started it. After cancellation, the server removes the partial download and keeps your current runtime. Retry or use **Import archive**. Cancellation is available until the download finishes and verification starts.
 

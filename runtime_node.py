@@ -178,6 +178,9 @@ def _check_engine(on_progress=None):
     lines.append(notice or f"Runtime source: {source}")
     if source == "manual":
         summary += " · Local executable"
+    if active_release and (hint := update_hint(root, active_release)):
+        lines.append(hint)
+        summary += f" · {hint}"
     result = {"runtime_ready": True, "summary": summary, "status": "\n".join(lines), "_executable": executable,
               "source": source, "external": bool(notice), "residency_available": not reason,
               "residency_workers": worker_statistics()}
@@ -208,6 +211,14 @@ def runtime_build_choices(root):
                         "reason": error, "url": target.get("url")})
     return {"choices": choices, "active_build": runtime_build(current[1] if current else release),
             "driver_cuda": format_cuda_driver_version(driver) if driver is not None else None}
+
+
+def update_hint(root, active):
+    # The Update Tela menu already rules out downgrades and builds the driver cannot run.
+    for choice in runtime_build_choices(root)["choices"]:
+        if choice["build"] == runtime_build(active) and choice["enabled"] and choice["version"] != active["version"]:
+            return f"Tela {choice['version']} is recommended. Click Update Tela to install it."
+    return None
 
 
 def executable_version(executable):

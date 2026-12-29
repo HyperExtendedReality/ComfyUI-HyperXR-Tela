@@ -100,7 +100,8 @@ function mountStatus(node) {
         hideOnZoom: false,
         getMinHeight: () => {
             if (!panel.transfer.hidden) return 112 + panel.transfer.offsetHeight;
-            if (!panel.media.hidden) return 135 + panel.media.offsetHeight;
+            // Room for at least two lines of summary.
+            if (!panel.media.hidden) return 99 + Math.max(36, panel.summary.offsetHeight) + panel.media.offsetHeight;
             if (!panel.preview.hidden) return Math.max(215, panel.preview.offsetHeight + 55);
             return panel.builds.hidden ? 125 : Math.max(215, panel.builds.offsetHeight + 55);
         },
