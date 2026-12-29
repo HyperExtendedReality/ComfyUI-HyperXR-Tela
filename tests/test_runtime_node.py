@@ -199,11 +199,12 @@ class RuntimeNodeTest(unittest.TestCase):
             "TelaFL2VASamplerV2", "TelaRef2VASamplerV2", "TelaH3Models", "TelaH3Canvas",
             "TelaRuntimeSettings", "TelaWindowSettings", "TelaPreviewSettings", "TelaGuidanceSettings", "TelaSpectralSettings",
             "TelaPrefixNoiseOptions",
-            "TelaFL2VAReferences", "TelaRef2VAReferencesV2", "TelaRefModOptions", "TelaCreateRefMod",
-            "TelaStepCacheSettings", "TelaTuningSettings", "TelaIdeogramCanvasV2", "TelaRefVSRSettings", "TelaRefVSRVideo",
+            "TelaFL2VAReferences", "TelaRef2VAReferencesV2", "TelaRefModOptions", "TelaLoadRefMods", "TelaCreateRefMod",
+            "TelaLoadTaggedImage", "TelaTagImage",
+            "TelaStepCacheSettings", "TelaTuningSettings", "TelaFaceRefineSettings", "TelaFaceRefineV2Settings", "TelaBodyRefineSettings", "TelaFaceRefineVideo", "TelaPerfReport", "TelaTflopsChecker", "TelaIdeogramCanvasV2", "TelaRefVSRSettings", "TelaRefVSRVideo",
             "TelaVideoEncodingOptions",
             "TelaRef2VAReferences", "TelaRef2VAFramePins", "TelaRef2VATailPins", "TelaJoinH3Segments", "TelaPrepareContinuation",
-            "TelaSegmentSamplerV1", "TelaDriftControl", "TelaContinuationSettings", "TelaNativeUpscaleSettings",
+            "TelaSegmentSamplerV1", "TelaContinuumDirector", "TelaDriftControl", "TelaContinuationSettings", "TelaNativeUpscaleSettings",
             "TelaLoadLatentFromOutput", "TelaExtendSettings", "TelaControlNetSettings", "TelaDubVideo",
         ]
         self.assertCountEqual([node.__name__ for node in nodes], core_names)
@@ -215,8 +216,14 @@ class RuntimeNodeTest(unittest.TestCase):
         fake_server = types.SimpleNamespace(routes=types.SimpleNamespace(post=post, get=get), add_on_prompt_handler=Mock())
         runtime_node.register_routes(fake_server)
         runtime_node.register_routes(fake_server)
-        post.assert_called_once_with("/mie/tela/check-runtime")
-        get.assert_called_once_with("/mie/tela/refmod-info")
+        self.assertEqual(
+            [c.args[0] for c in post.call_args_list],
+            ["/mie/tela/check-runtime", "/mie/tela/continuum-upload", "/mie/tela/continuum-timeline"],
+        )
+        self.assertEqual(
+            [c.args[0] for c in get.call_args_list],
+            ["/mie/tela/refmod-info", "/mie/tela/continuum-timeline", "/mie/tela/continuum-asset"],
+        )
         fake_server.add_on_prompt_handler.assert_called_once_with(runtime_node.normalize_prompt_model_paths)
 
     def test_shared_runtime_is_authoritative_and_read_only(self):

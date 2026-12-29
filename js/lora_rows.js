@@ -4,6 +4,7 @@ import { api } from "../../scripts/api.js";
 const TYPES = new Map([
     ["MieTelaAddLoRA", ["lora", "LoRA", "apply_mode", "auto"]],
     ["MieTelaRefModOptions", ["refmod", "RefMod", "copies", 1]],
+    ["MieTelaLoadRefMods", ["refmod", "RefMod", "copies", 1]],
 ]);
 const canonical = name => name.replaceAll("\\", "/");
 
@@ -14,6 +15,7 @@ function fileSummary(node) {
     let selected = [], loading = new Map();
     function draw(ctx, _node, width, y) {
         const totals = [0, 0, 0];
+        let totalTokens = 0;
         let complete = true;
         ctx.save();
         ctx.translate(12, y + 1);
@@ -26,43 +28,46 @@ function fileSummary(node) {
             ctx.textAlign = "left";
             ctx.fillText(title, 6, top + 10);
             ctx.textAlign = "center";
-            values.forEach((text, j) => ctx.fillText(text, span * (0.40 + 0.235 * j), top + 10));
+            values.forEach((text, j) => ctx.fillText(text, span * (0.36 + 0.19 * j), top + 10));
         };
         const ink = globalThis.LiteGraph?.WIDGET_TEXT_COLOR ?? "#ddd";
         ctx.fillStyle = "rgba(105,155,160,.16)";
         ctx.fillRect(0, 0, span, 20);
         if (selected.length === 1) {
-            const counts = loading.get(selected[0].name);
+            const info = loading.get(selected[0].name);
             ctx.fillStyle = ink;
             ctx.textAlign = "center";
-            if (Array.isArray(counts)) {
-                ["Picture", "Audio", "Video"].forEach((label, j) =>
-                    ctx.fillText(label + " × " + counts[j], span * (j + 0.5) / 3, 10));
+            if (info && Array.isArray(info.counts)) {
+                const items = ["Picture", "Audio", "Video"].map((label, j) => label + " × " + info.counts[j]);
+                if (Number.isInteger(info.tokens)) items.push(info.tokens.toLocaleString() + " tok");
+                items.forEach((text, j) => ctx.fillText(text, span * (j + 0.5) / items.length, 10));
             } else {
-                ctx.fillText(status(selected[0].name, counts), span / 2, 10);
+                ctx.fillText(status(selected[0].name, info), span / 2, 10);
             }
             ctx.restore();
             return;
         }
-        line(0, "Files", ["Picture", "Audio", "Video"], ink);
+        line(0, "Files", ["Pic", "Aud", "Vid", "Tok"], ink);
         selected.forEach(({index, name}, i) => {
-            const counts = loading.get(name);
-            if (!Array.isArray(counts)) complete = false;
+            const info = loading.get(name);
+            if (!info || !Array.isArray(info.counts)) complete = false;
             const title = "RefMod " + (index + 1);
-            if (Array.isArray(counts)) {
-                counts.forEach((n, j) => totals[j] += n);
-                line(i + 1, title, counts, ink);
+            if (info && Array.isArray(info.counts)) {
+                info.counts.forEach((n, j) => totals[j] += n);
+                const tok = Number.isInteger(info.tokens) ? info.tokens : 0;
+                totalTokens += tok;
+                line(i + 1, title, [...info.counts, tok ? tok.toLocaleString() : "–"], ink);
             } else {
-                line(i + 1, title, ["", status(name, counts)], ink);
+                line(i + 1, title, ["", status(name, info), "", ""], ink);
             }
         });
         ctx.fillStyle = "rgba(105,155,160,.10)";
         ctx.fillRect(0, (selected.length + 1) * 20, span, 20);
-        line(selected.length + 1, "Total", complete ? totals : ["–", "–", "–"], ink);
+        line(selected.length + 1, "Total", complete ? [...totals, totalTokens ? totalTokens.toLocaleString() : "–"] : ["–", "–", "–", "–"], ink);
         ctx.restore();
     }
-    function status(name, counts) {
-        return name === null ? "Linked input" : counts === null ? "Unavailable" : "Reading…";
+    function status(name, info) {
+        return name === null ? "Linked input" : info === null ? "Unavailable" : "Reading…";
     }
     const summary = {
         type: "mie_refmod_summary", name: "refmod_summary", serialize: false, options: { serialize: false },
@@ -70,15 +75,18 @@ function fileSummary(node) {
         draw,
     };
     async function read(name, pending) {
-        let counts = null;
+        let info = null;
         try {
             const response = await api.fetchApi("/mie/tela/refmod-info?file=" + encodeURIComponent(name));
             const data = response.ok && await response.json();
             if (data && kinds.every(k => Number.isInteger(data[k]) && data[k] >= 0))
-                counts = kinds.map(k => data[k]);
+                info = {
+                    counts: kinds.map(k => data[k]),
+                    tokens: Number.isInteger(data.tokens) ? data.tokens : null,
+                };
         } catch { /* Metadata is optional and must never block workflow execution. */ }
         if (loading.get(name) !== pending) return;
-        loading.set(name, counts);
+        loading.set(name, info);
         node.setDirtyCanvas(true, false);
     }
     return (rows, linked, reload) => {

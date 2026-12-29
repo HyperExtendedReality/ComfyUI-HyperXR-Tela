@@ -130,6 +130,122 @@ def _warn_keep_without_budget(vram_budget):
                        vram_budget)
 
 
+def release_comfy_dynamic_vram(model_management) -> None:
+    """Release ComfyUI DynamicVRAM/aimdo transient buffers before handing the GPU to Tela.
+
+    ComfyUI's execution loop only flushes prefetch queues and cast buffers
+    (STREAM_AIMDO_CAST_BUFFERS / STREAM_CAST_BUFFERS) after a node finishes. Nodes that run
+    ComfyUI models (text encoder, Video VAE) and then invoke Tela within the same execution
+    would otherwise leave multi-GiB VRAMBuffers pinned on GPU even after unload_all_models()
+    and soft_empty_cache().
+    """
+    cleanup_vbar = getattr(model_management, "cleanup_vbar_casts", None)
+    if callable(cleanup_vbar):
+        cleanup_vbar()
+    prefetch = sys.modules.get("comfy.model_prefetch")
+    cleanup_prefetch = getattr(prefetch, "cleanup_prefetch_queues", None)
+    if callable(cleanup_prefetch):
+        cleanup_prefetch()
+    reset_cast = getattr(model_management, "reset_cast_buffers", None)
+    if callable(reset_cast):
+        reset_cast()
+    cleanup_ephemeral = getattr(model_management, "cleanup_ephemeral_models", None)
+    if callable(cleanup_ephemeral):
+        cleanup_ephemeral()
+    vbar = sys.modules.get("comfy_aimdo.model_vbar")
+    reset_watermarks = getattr(vbar, "vbars_reset_watermark_limits", None)
+    if callable(reset_watermarks) and getattr(vbar, "lib", None) is not None:
+        reset_watermarks()
+    cleanup_gc = getattr(model_management, "cleanup_models_gc", None)
+    if callable(cleanup_gc):
+        cleanup_gc()
+    cleanup_models = getattr(model_management, "cleanup_models", None)
+    if callable(cleanup_models):
+        cleanup_models()
+
+
+def _cuda_free_total_bytes(device=None) -> tuple[int, int] | None:
+    """Actual (free, total) CUDA VRAM bytes via cudaMemGetInfo, or None if unavailable."""
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return None
+        if device is None:
+            idx = torch.cuda.current_device()
+        elif isinstance(device, int):
+            idx = device
+        elif getattr(device, "type", None) == "cuda":
+            idx = 0 if device.index is None else int(device.index)
+        else:
+            return None
+        free_b, total_b = torch.cuda.mem_get_info(idx)
+        return int(free_b), int(total_b)
+    except Exception:
+        return None
+
+
+def fit_vram_budget_for_preflight(vram_budget, model_management, *, device=None, resident_warm=False) -> str | None:
+    """Return a lowered '<N>mb' budget if free VRAM would trip Tela's preflight OOM check, else None.
+
+    Tela's engine preflight requires min_free_mib = clamp(budget_mib, 1024, 4096) (or 4096 for auto).
+    On 8 GiB laptops where desktop apps or ComfyUI's CUDA context leave 1.5-3.9 GiB free even after
+    unloading models, passing '8gb' or 'auto' crashes immediately in [preflight] even though Tela
+    can stream blocks cleanly at a lower budget. Warm resident workers already hold their own VRAM
+    which cudaMemGetInfo() does not report as free, so they are left untouched.
+    """
+    if resident_warm:
+        return None
+    target = device
+    if target is None and model_management is not None:
+        get_dev = getattr(model_management, "get_torch_device", None)
+        if callable(get_dev):
+            target = get_dev()
+    info = _cuda_free_total_bytes(target)
+    if info is None:
+        return None
+    free_b, total_b = info
+    if total_b <= 0:
+        return None
+    budget_b = vram_budget_bytes(vram_budget)
+    preflight_mib = max(1024, min(4096, budget_b // (1024 * 1024))) if budget_b is not None else 4096
+    free_mib = free_b // (1024 * 1024)
+    if free_mib >= preflight_mib:
+        return None
+    # One more aggressive release pass in case ComfyUI / aimdo still holds evictable models or buffers.
+    if model_management is not None:
+        release_comfy_dynamic_vram(model_management)
+        if target is not None and callable(getattr(model_management, "free_memory", None)):
+            model_management.free_memory(1e30, target)
+        elif callable(getattr(model_management, "unload_all_models", None)):
+            model_management.unload_all_models()
+        gc.collect()
+        if callable(getattr(model_management, "soft_empty_cache", None)):
+            model_management.soft_empty_cache()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.ipc_collect()
+        except Exception:
+            pass
+        info = _cuda_free_total_bytes(target)
+        if info is not None:
+            free_b, total_b = info
+            free_mib = free_b // (1024 * 1024)
+            if free_mib >= preflight_mib:
+                return None
+    if free_mib < 1280:
+        return None
+    clamped_mib = max(1024, free_mib - 256)
+    if budget_b is not None and clamped_mib >= (budget_b // (1024 * 1024)):
+        return None
+    logger.warning(
+        "[Mie-Tela] Only %.2f / %.1f GiB VRAM free before Tela preflight (requested %s, preflight needs %.1f GiB); "
+        "lowering effective vram-budget to %dmb for this run.",
+        free_b / 2**30, total_b / 2**30, vram_budget or "auto", preflight_mib / 1024.0, clamped_mib,
+    )
+    return f"{clamped_mib}mb"
+
+
 def prepare_vram_for_subprocess(model_management, *, device=None, vram_budget=None, keep_comfy_models=False,
                                 resident_warm=False) -> None:
     """Make room for a Tela job. Pass device for a resident worker so other GPUs are left alone.
@@ -145,6 +261,19 @@ def prepare_vram_for_subprocess(model_management, *, device=None, vram_budget=No
     follows a refine pass, the whole budget is requested again.
     """
     model_management.throw_exception_if_processing_interrupted()
+    fr = sys.modules.get(f"{__package__}.face_refine") if __package__ else None
+    if fr is not None:
+        release = getattr(fr, "release_face_refine_vram", None)
+        if callable(release):
+            release()
+    keep_cache = keep_comfy_models and vram_budget_bytes(vram_budget) is not None
+    if __package__ and not keep_cache:
+        rr = sys.modules.get(f"{__package__}.refmod_replay")
+        clear_refmods = getattr(rr, "clear_cache", None) if rr is not None else None
+        if callable(clear_refmods):
+            clear_refmods()
+    # Flush DynamicVRAM/aimdo cast buffers before checking loaded models or measuring free VRAM.
+    release_comfy_dynamic_vram(model_management)
     if device is not None:
         loaded = getattr(model_management, "loaded_models", None)
         if callable(loaded) and not loaded():
@@ -152,10 +281,24 @@ def prepare_vram_for_subprocess(model_management, *, device=None, vram_budget=No
             # off the list too, while reference cycles between its layers keep its VRAM until Python collects them.
             gc.collect()
             model_management.soft_empty_cache()
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.ipc_collect()
+            except Exception:
+                pass
             return
     budget = vram_budget_bytes(vram_budget) if keep_comfy_models else None
     if keep_comfy_models and budget is None:
         _warn_keep_without_budget(vram_budget)
+    # If the ComfyUI memory hook is inactive, unload_all_models() will not close idle resident workers;
+    # close them explicitly before a one-shot CLI subprocess (Create RefMod, Viggle, Upscaler) starts.
+    if device is None and budget is None and __package__:
+        res_mod = sys.modules.get(f"{__package__}.residency")
+        if res_mod is not None and not getattr(res_mod, "_memory_hook_active", False):
+            release_workers = getattr(res_mod, "release_all_workers", None)
+            if callable(release_workers):
+                release_workers("one-shot Tela subprocess")
     gc.collect()
     if budget is not None:
         target = model_management.get_torch_device() if device is None else device
@@ -175,6 +318,12 @@ def prepare_vram_for_subprocess(model_management, *, device=None, vram_budget=No
         model_management.free_memory(1e30, device)
     gc.collect()
     model_management.soft_empty_cache()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.ipc_collect()
+    except Exception:
+        pass
 
 
 def make_comfy_progress_callback(ignore_preview_limit=False):
@@ -299,8 +448,11 @@ class PreviewMedia:
     def close(self):
         with self.lock:
             self.closed = True
+            self.pending = None
+            self.model = None
         if self.executor is not None:
             self.executor.shutdown(wait=False, cancel_futures=True)
+            self.executor = None
 
 
 @dataclass(frozen=True)
@@ -531,8 +683,180 @@ def runtime_cache_key():
         return signature
 
 
+_SPILL_MIN_FREE_BYTES = 24 * 1024**3
+_SPILL_MIN_GAIN_BYTES = 4 * 1024**3
+_SPILL_LOGGED: set[tuple[str, str]] = set()
+_ADMISSION_DENIED_RE = re.compile(
+    r"memory admission denied \(kind=(\d+) id=(\d+) free=(\d+) floor=(\d+) owned=(\d+) shortfall=(\d+)\)"
+)
+_ADMISSION_KINDS = {
+    0: "GPU VRAM (device)",
+    1: "GPU VRAM (process)",
+    2: "host RAM",
+    3: "system commit / pagefile",
+    4: "cgroup memory",
+    5: "pinned host memory",
+    6: "disk space for weight spilling",
+}
+
+
+def _fmt_bytes(n: int) -> str:
+    if n >= 1024**3:
+        return f"{n / 1024**3:.2f} GiB"
+    if n >= 1024**2:
+        return f"{n / 1024**2:.1f} MiB"
+    return f"{n} B"
+
+
+def _default_tela_spill_dir() -> Path:
+    configured = os.environ.get("TELA_SPILL_DIR", "").strip()
+    if configured:
+        return Path(configured)
+    cache = os.environ.get("TELA_CACHE", "").strip()
+    if cache:
+        return Path(cache) / "spill"
+    return Path.home() / ".cache" / "tela" / "spill"
+
+
+def _disk_free_bytes(path: Path) -> int | None:
+    cur = path
+    try:
+        while not cur.exists() and cur.parent != cur:
+            cur = cur.parent
+        return int(shutil.disk_usage(cur).free)
+    except OSError:
+        return None
+
+
+def _windows_drive_roots() -> list[tuple[Path, bool]]:
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        mask = int(kernel32.GetLogicalDrives())
+    except Exception:
+        return []
+    roots = []
+    for i in range(26):
+        if not (mask & (1 << i)):
+            continue
+        drive = f"{chr(ord('A') + i)}:\\"
+        try:
+            dtype = int(kernel32.GetDriveTypeW(drive))
+        except Exception:
+            continue
+        # 3 = DRIVE_FIXED, 2 = DRIVE_REMOVABLE (skip remote/CD-ROM/unknown).
+        if dtype in (2, 3):
+            roots.append((Path(drive), dtype == 3))
+    return roots
+
+
+def _same_volume(a: Path, b: Path) -> bool:
+    if sys.platform == "win32":
+        return bool(a.drive and b.drive and a.drive.lower() == b.drive.lower())
+    try:
+        ca, cb = a, b
+        while not ca.exists() and ca.parent != ca:
+            ca = ca.parent
+        while not cb.exists() and cb.parent != cb:
+            cb = cb.parent
+        return ca.stat().st_dev == cb.stat().st_dev
+    except OSError:
+        return False
+
+
+def _probe_writable_dir(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / f".mie-tela-probe-{os.getpid()}"
+        probe.write_bytes(b"")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def select_spill_dir(*, min_free_bytes: int = _SPILL_MIN_FREE_BYTES) -> str | None:
+    """Redirect Tela's weight spill dir to a drive with more free space when the default drive is low."""
+    if os.environ.get("TELA_SPILL_DIR", "").strip():
+        return None
+    default_dir = _default_tela_spill_dir()
+    default_free = _disk_free_bytes(default_dir)
+    if default_free is None or default_free >= min_free_bytes:
+        return None
+
+    candidates: list[tuple[Path, bool]] = []
+    try:
+        import folder_paths
+        for getter in (folder_paths.get_temp_directory, folder_paths.get_output_directory):
+            p = Path(getter()) / "mie-tela-spill"
+            if not _same_volume(p, default_dir):
+                candidates.append((p, True))
+    except Exception:
+        pass
+    for root, is_fixed in _windows_drive_roots():
+        if not _same_volume(root, default_dir):
+            candidates.append((root / "mie-tela-spill", is_fixed))
+
+    scored: list[tuple[bool, int, Path]] = []
+    seen_roots: set[str] = set()
+    for cand, is_fixed in candidates:
+        key = cand.drive.lower() if sys.platform == "win32" else str(cand)
+        if key in seen_roots:
+            continue
+        seen_roots.add(key)
+        free = _disk_free_bytes(cand)
+        if free is None or free < default_free + _SPILL_MIN_GAIN_BYTES:
+            continue
+        scored.append((is_fixed and free >= min_free_bytes, free, cand))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    for _, free, cand in scored:
+        if _probe_writable_dir(cand):
+            pair = (str(default_dir), str(cand))
+            if pair not in _SPILL_LOGGED:
+                _SPILL_LOGGED.add(pair)
+                logger.warning(
+                    "[Mie-Tela] Default Tela spill drive (%s) has only %.1f GiB free; "
+                    "redirecting TELA_SPILL_DIR to %s (%.1f GiB free).",
+                    default_dir, default_free / 1024**3, cand, free / 1024**3,
+                )
+            return str(cand)
+    return None
+
+
+def format_tela_error(error_text: str, *, spill_dir: str | None = None) -> str:
+    """Add a plain-English diagnosis when Tela reports a memory admission denial."""
+    text = str(error_text)
+    match = _ADMISSION_DENIED_RE.search(text)
+    if not match:
+        return text
+    kind, _dev_id, free_b, _floor_b, owned_b, shortfall_b = (int(g) for g in match.groups())
+    label = _ADMISSION_KINDS.get(kind, f"resource kind={kind}")
+    stats = f"free: {_fmt_bytes(free_b)}, used: {_fmt_bytes(owned_b)}, short by: {_fmt_bytes(shortfall_b)}"
+    if kind == 6:
+        location = spill_dir or str(_default_tela_spill_dir())
+        hint = (
+            f"Tela ran out of {label} ({stats}) in {location}. "
+            "Free disk space on that drive or set TELA_SPILL_DIR to a drive with at least 24 GiB free."
+        )
+    elif kind in (0, 1):
+        hint = f"Tela ran out of {label} ({stats}). Lower VRAM Budget or unload other GPU applications."
+    else:
+        hint = (
+            f"Tela ran out of {label} ({stats}). "
+            "Close memory-heavy applications, increase the Windows pagefile, or set a lower RAM Budget."
+        )
+    return f"{hint}\n{text}"
+
+
 def tela_subprocess_env(executable: Path, *, library: Path | None = None):
     env = media_env(Path(__file__).resolve().parent, executable)
+    if not env.get("TELA_SPILL_DIR"):
+        spill_dir = select_spill_dir()
+        if spill_dir:
+            env = {**env, "TELA_SPILL_DIR": spill_dir}
     if sys.platform != "linux":
         return env
     if library is None:
@@ -833,7 +1157,8 @@ def run_output_process(
         with log_path.open("rb") as log:
             log.seek(max(0, log_path.stat().st_size - 8192))
             tail = log.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Tela did not produce {description} (exit {process.returncode}). Log: {log_path}\n{tail}")
+        detail = format_tela_error(tail, spill_dir=(env or {}).get("TELA_SPILL_DIR"))
+        raise RuntimeError(f"Tela did not produce {description} (exit {process.returncode}). Log: {log_path}\n{detail}")
 
 
 def _emit_tela_summary(log_path: Path) -> None:
@@ -880,3 +1205,6 @@ def _emit_tela_summary(log_path: Path) -> None:
     if fields:
         logger.info("[Mie-Tela] Memory summary: %s", ", ".join(fields))
     logger.debug("[Mie-Tela] Process log retained at %s", log_path)
+    from .perf_node import record_perf_log
+
+    record_perf_log(log_path)

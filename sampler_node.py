@@ -2,10 +2,12 @@
 
 from collections.abc import Mapping
 from fractions import Fraction
+import importlib.util
 import logging
 from numbers import Integral
 from pathlib import Path
 import re
+import sys
 
 import comfy.sd
 import comfy.utils
@@ -21,16 +23,25 @@ from .backend import (
 from .install import runtime_features
 from .latent_node import decode_guide, generate_latent, guide_soundtrack, video_at_h3_fps
 from .nodes import (
-    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
+    AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
     ordered_reference_numbers, ordered_reference_pictures, ref2va_inputs, resolve_weight,
 )
 from .persona_pack import named_pack
 from .refine_node import refine_latent
 from .residency import AUTOMATIC, POLICIES, normalize_residency
 from .runtime_tuning import reference_token_options, tuning_options
+from .audio_refine import apply_audio_refine
+from .face_refine import apply_face_refine
+from .refmod_replay import (
+    bind_refmod_audio_to_prompt,
+    clear_cache as clear_refmod_cache,
+    file_info,
+    member_tokens,
+    replay_blocks,
+)
 from .latent_worker import PREVIEW_DECODERS, PREVIEW_DEFAULTS, PREVIEW_TOOLTIP, UPGRADE_TELA_HINT, option_items
 from .refine_request import (
-    AUDIO_SHIFT, align_audio_latent, fit_audio_to_frames, sampling_profile, silent_audio,
+    AUDIO_SHIFT, align_audio_latent, extract_noise_masks, fit_audio_to_frames, sampling_profile, silent_audio,
     matches_audio_grid, require_h3, split_latents, temporal_noise_mask, video_geometry,
 )
 
@@ -39,9 +50,9 @@ CONDITION_VIDEO_VAE = "minimax_h3_video_vae_fp16.safetensors"
 logger = logging.getLogger(__name__)
 SELECT_ENCODER = "(select a text encoder file)"
 SELECT_VAE = "(select a VAE file)"
-ATTENTION_MODES = {"default": None, "dense": "off", "spark": "on"}
+ATTENTION_MODES = {"default": None, "dense": "off", "spark": "on", "spark2": "adaptive", "sol": "sol"}
 BASE_VRAM_BUDGETS = ["auto", "6gb", "8gb", "12gb", "16gb"]
-SAMPLER_OVERRIDES = ("euler", "lcm", "res_multistep")
+SAMPLER_OVERRIDES = ("euler", "lcm", "res_multistep", "er_sde")
 
 
 def effective_vram_budget(budget, custom):
@@ -104,15 +115,52 @@ def ordered_reference_audio(original, additional):
     return tuple(clip for clip in clips if clip is not None)
 
 
+_CRISPVAE_MOD = None
+
+
+def _is_crispvae_file(path):
+    return "crispvae" in Path(path).name.lower()
+
+
+def _import_crispvae():
+    global _CRISPVAE_MOD
+    if _CRISPVAE_MOD is not None:
+        return _CRISPVAE_MOD
+    crisp_dir = Path(__file__).resolve().parent.parent / "ComfyUI-H3-CrispVAE"
+    nodes_py = crisp_dir / "nodes.py"
+    if not nodes_py.is_file() or not (crisp_dir / "crispvae.py").is_file():
+        raise ValueError("CrispVAE decoding requires the ComfyUI-H3-CrispVAE custom node.")
+    if str(crisp_dir) not in sys.path:
+        sys.path.insert(0, str(crisp_dir))
+    spec = importlib.util.spec_from_file_location("_comfyui_h3_crispvae_nodes", nodes_py)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _CRISPVAE_MOD = module
+    return module
+
+
+def _load_crispvae_wrapper(path):
+    module = _import_crispvae()
+    return module.CrispVAEWrapper(module.load_crispvae(path, device="cpu", dtype=torch.bfloat16))
+
+
 def load_vae(selection, default_filename, cache=None):
     resolved = resolve_weight("vae", selection, default_filename)
     key = str(resolved)
     if cache is not None and key in cache:
         return cache[key]
+    if _is_crispvae_file(resolved):
+        vae = _load_crispvae_wrapper(key)
+        if cache is not None:
+            cache[key] = vae
+        return vae
     try:
         weights, metadata = comfy.utils.load_torch_file(key, return_metadata=True)
-        vae = comfy.sd.VAE(sd=weights, metadata=metadata)
-        vae.throw_exception_if_invalid()
+        if "anchor.query" in weights or (metadata or {}).get("tela.use_anchor") is not None:
+            vae = _load_crispvae_wrapper(key)
+        else:
+            vae = comfy.sd.VAE(sd=weights, metadata=metadata)
+            vae.throw_exception_if_invalid()
     except Exception as error:
         if "int8" in resolved.name.lower() or "convrot" in resolved.name.lower():
             raise ValueError(
@@ -217,6 +265,24 @@ def replay_guides(guides, frames, megapixels, include_audio):
         if audio is not None:
             sounds[f"ref_video_audio_{i}"] = audio
     return (ReplayVideos(videos, frames, dict(zip(videos, areas))) if lazy else videos), sounds
+
+
+def run_refine_passes(images, audio_latent, passes, *, residency_policy, **kwargs):
+    """Run body refine, then face refine on its result. The worker stays warm until the last pass."""
+    import gc
+
+    for i, config in enumerate(passes):
+        images = apply_face_refine(images, audio_latent, config=config,
+                                   residency_policy=residency_policy if i == len(passes) - 1 else AUTOMATIC, **kwargs)
+        if i + 1 < len(passes):
+            gc.collect()
+    return images
+
+
+def release_pipeline_refmods(passes, refmod_entries):
+    """Return the RefMods the refine passes asked for and drop the file cache. Usually none."""
+    clear_refmod_cache()
+    return refmod_entries if any(c.get("use_pipeline_refmods") for c in passes) else ()
 
 
 def encode_conditions(mode, geometry, prompt, first, last, pictures, guide, sound, *,
@@ -341,7 +407,7 @@ def sampler_schema(node_id, display_name, model_type=None):
     start = io.Combo.Input("start_from", options=["empty latent", "input latent"])
     prompt = io.String.Input("prompt", multiline=True)
     sampling = [
-        io.Combo.Input("sampler", options=["euler", "lcm", "pika_6"] + (["piflow"] if model_type else [])),
+        io.Combo.Input("sampler", options=["euler", "lcm", "pika_6"] + (["piflow", "res_multistep", "er_sde"] if model_type else [])),
         io.Int.Input("steps", default=6, min=1, max=100,
                      tooltip="Steps for the selected sampler and scheduler. The pika_6 preset uses six steps."),
         io.Float.Input("denoise", default=1.0, min=0.0, max=1.0, step=0.01),
@@ -395,10 +461,11 @@ def sampler_schema(node_id, display_name, model_type=None):
             io.Sigmas.Input("sigmas", display_name="Sigmas", optional=True,
                             tooltip="Connect a SIGMAS node to override the scheduler and step count."),
             io.Sampler.Input("sampler_override", display_name="Sampler Override", optional=True,
-                             tooltip="Connect KSamplerSelect set to euler, lcm, or res_multistep. res_multistep requires Tela v0.5.8."),
+                             tooltip="Connect KSamplerSelect set to euler, lcm, res_multistep, or er_sde. res_multistep and er_sde require Tela v0.5.8."),
             io.Combo.Input("attention_mode", options=list(ATTENTION_MODES), default="default",
                            display_name="Attention", optional=True, socketless=True, advanced=True,
-                           tooltip="Use Tela's defaults, force dense attention, or enable Spark-H3 where supported."),
+                           tooltip="Use Tela's defaults, force dense attention, classic Spark-H3 (spark), "
+                                   "Spark2 adaptive Top-p/Sol routing (spark2), or zero-reblock Sol-Spark (sol)."),
             io.Combo.Input("scheduler", options=["default", *samplers.SCHEDULER_NAMES], default="default",
                            display_name="Scheduler", optional=True, socketless=True, advanced=True,
                            tooltip="Use the sampler's default schedule or a ComfyUI scheduler. A connected SIGMAS input takes precedence."),
@@ -499,7 +566,7 @@ def tela_sampler_name(comfy_sampler):
         for name in SAMPLER_OVERRIDES:
             if function is samplers.sampler_object(name).sampler_function:
                 return name
-    raise ValueError("Tela Sampler Override supports KSamplerSelect set to euler, lcm, or res_multistep without extra options.")
+    raise ValueError("Tela Sampler Override supports KSamplerSelect set to euler, lcm, res_multistep, or er_sde without extra options.")
 
 
 def validate_frame_pins(frame_pins, frames, frame_locks):
@@ -632,12 +699,14 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
               preserved_audio=None, audio_history_steps=0, audio_prefix=None, drift_steps=0, native_upscale=None,
               vae_cache=None, preload_codecs="default", ram_budget="auto", gpu_limit="", refiner_residency="auto",
               cfg=1.0, negative_prompt="", guidance="linear", slg="off", spectral=None, refmod_entries=(),
+              refmod_max_tokens=0, refmod_budget_policy="truncate", refmod_scramble_seed=-1, refmod_scramble_keep=0,
               step_cache=None, video_codec=None, video_preset=None, strict_fastpath="default",
               include_guide_audio=None, plato_key=None, keep_comfy_models=False, canvas=None, audio_mode="auto",
               lock_start_s=0.0, lock_end_s=0.0, extend=None, picture_settings=None, cuda_graph="default",
               qkv_chunk="default", spark_tuning=None, reuse=None, attention_precision="default",
               decoder_precision="default", text_quant="default", ref_tokens=None, ref_cache="default",
-              controlnet=None, one_shot="default", prefix_noise_aug=0.):
+              controlnet=None, one_shot="default", prefix_noise_aug=0., face_refine=None, body_refine=None,
+              audio_refine=None):
     if video_codec is not None or video_preset is not None:
         raise ValueError("Tela Video Encoding Options needs a video file renderer. H3 samplers return frames. "
                          "Choose the encoder on your Save Video node.")
@@ -660,8 +729,8 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
                 raise ValueError(f"Select a {label} file from ComfyUI's {directory} model paths.")
 
     video, audio_latent = split_latents(samples)
-    video_mask = temporal_noise_mask(samples, video)
-    if video_mask is not None and start_from != "input latent":
+    video_mask, audio_mask = extract_noise_masks(samples, video, audio_latent)
+    if (video_mask is not None or audio_mask is not None) and start_from != "input latent":
         raise ValueError("Connect the masked latent to a sampler with Start From set to input latent.")
     geometry = video_geometry(video)
     frames = geometry[2]
@@ -673,6 +742,9 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         # Both stages of a two-stage graph can share one References node.
         if lock_start_s or lock_end_s:
             logger.info("[Mie-Tela] Lock Start and Lock End apply to generation; the input latent pass ignores them.")
+    auto_refmod_budget = refmod_max_tokens < 0
+    if auto_refmod_budget:
+        refmod_max_tokens = max(16384, video.shape[2] * (video.shape[3] // 2) * (video.shape[4] // 2))
     frame_pins = tuple(frame_pins or ())
     if controlnet:
         validate_controlnet(controlnet, start_from=start_from)
@@ -681,25 +753,32 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             raise ValueError("Frame Pins require Ref2VA with Start From set to empty latent.")
         validate_frame_pins(frame_pins, frames, frame_locks)
     return_images = not allow_auto_vae
-    if vae_cache is None:
+    refine_passes = ([c for c in (body_refine, face_refine) if c and c.get("enabled")]
+                     if return_images and decode_images else [])
+    owned_vae_cache = vae_cache is None
+    if owned_vae_cache:
         vae_cache = {}
     if denoise == 0 and sigmas is None:
-        if preserved_audio is not None:
-            out_audio = preserved_audio
-        elif start_from == "empty latent" and source_audio is not None:
-            out_audio = fit_audio_to_frames(source_audio, frames)
-            audio_latent = None
-        elif audio_latent is not None and audio_latent.shape[-1] and torch.count_nonzero(audio_latent):
-            from comfy_extras.nodes_audio import vae_decode_audio
+        try:
+            if preserved_audio is not None:
+                out_audio = preserved_audio
+            elif start_from == "empty latent" and source_audio is not None:
+                out_audio = fit_audio_to_frames(source_audio, frames)
+                audio_latent = None
+            elif audio_latent is not None and audio_latent.shape[-1] and torch.count_nonzero(audio_latent):
+                from comfy_extras.nodes_audio import vae_decode_audio
 
-            out_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE, cache=vae_cache), {"samples": audio_latent})
-        else:
-            out_audio = silent_audio(frames)
-        if preserved_audio is None:
-            out_audio = trim_decoded_audio(out_audio, frames)
-        return sampler_outputs({"samples": video}, out_audio, video_vae, return_images=return_images,
-                               vae_cache=vae_cache, audio_vae=audio_vae, audio_latent=audio_latent,
-                               decode_images=decode_images)
+                out_audio = vae_decode_audio(load_vae(audio_vae, AUDIO_VAE, cache=vae_cache), {"samples": audio_latent})
+            else:
+                out_audio = silent_audio(frames)
+            if preserved_audio is None:
+                out_audio = trim_decoded_audio(out_audio, frames)
+            return sampler_outputs({"samples": video}, out_audio, video_vae, return_images=return_images,
+                                   vae_cache=vae_cache, audio_vae=audio_vae, audio_latent=audio_latent,
+                                   decode_images=decode_images)
+        finally:
+            if owned_vae_cache:
+                vae_cache.clear()
 
     if checkpoint == MISSING_CHECKPOINT:
         raise ValueError("Select a checkpoint for the Tela H3 sampler.")
@@ -831,12 +910,92 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             picture_megapixels.extend(0.0 for _ in locks)
             if persona_pack and persona_pack.strip():
                 refmods = (named_pack(persona_pack.strip()),)
+        if refmod_entries and refmod_scramble_seed >= 0 and len(refmod_entries) > 1:
+            import random
+            shuffled = list(refmod_entries)
+            random.Random(int(refmod_scramble_seed)).shuffle(shuffled)
+            if refmod_scramble_keep > 0:
+                shuffled = shuffled[:int(refmod_scramble_keep)]
+            refmod_entries = tuple(shuffled)
+        gen_prompt = prompt
+        if refmod_entries and audio_mode != "none":
+            existing_audio = len(audio_references) + (len(guides) if include_guide_audio else 0)
+            refmod_entries, gen_prompt, audio_bindings = bind_refmod_audio_to_prompt(
+                refmod_entries, prompt, existing_audio_count=existing_audio,
+            )
+            if audio_bindings:
+                desc_bind = ", ".join(f"{t or 'global'} -> <Audio {i}>" for i, t in audio_bindings)
+                logger.info("[Mie-Tela] RefMod voice binding: %s", desc_bind)
+        if refmod_entries:
+            from dataclasses import replace as _dc_replace
+            # Attach the generation prompt so prompt-aware tag selection boosts matching pose/anatomy views.
+            refmod_entries = tuple(
+                _dc_replace(e, prompt=prompt) if hasattr(e, "prompt") else e for e in refmod_entries
+            )
+        if refmod_entries and refmod_max_tokens > 0:
+            entry_tokens = []
+            entry_bundle_caps = []
+            for entry in refmod_entries:
+                scale = float(getattr(entry, "latent_scale", 1.0))
+                comp = getattr(entry, "components", "all")
+                v_str = float(getattr(entry, "visual_strength", 1.0))
+                a_str = float(getattr(entry, "audio_strength", 1.0))
+                bundle_cap = 0
+                if isinstance(entry.source, Path):
+                    info = file_info(entry.source)
+                    vis_tok = int(round(info["visual_tokens"] * (scale * scale))) if (comp in ("all", "visual") and v_str > 0) else 0
+                    aud_tok = info["audio_tokens"] if (comp in ("all", "audio") and a_str > 0) else 0
+                    per_copy = vis_tok + aud_tok
+                    # Large multi-image character RefMods (>8 visual views, >8192 visual tokens) suffer DiT
+                    # attention dilution if all views run at once; auto mode selects the top prompt-matched
+                    # + face-anchored + pose-diverse full-quality subset (~8-14 views, 0 bilinear mangling).
+                    if auto_refmod_budget and (info["image"] + info["video"]) > 8 and vis_tok > 8192:
+                        bundle_cap = 8192 + aud_tok
+                elif hasattr(entry.source, "latent"):
+                    shape = entry.source.latent.shape
+                    is_audio = len(shape) == 4
+                    if is_audio:
+                        per_copy = member_tokens(shape) if (comp in ("all", "audio") and a_str > 0) else 0
+                    else:
+                        per_copy = int(round(member_tokens(shape) * (scale * scale))) if (comp in ("all", "visual") and v_str > 0) else 0
+                else:
+                    per_copy = 0
+                entry_tokens.append((entry, per_copy))
+                entry_bundle_caps.append(bundle_cap)
+            total_tok = sum(per_copy * entry.copies for entry, per_copy in entry_tokens)
+            if total_tok > refmod_max_tokens or any(entry_bundle_caps):
+                if total_tok > refmod_max_tokens and refmod_budget_policy == "error":
+                    raise ValueError(
+                        f"RefMods require ~{total_tok} tokens, above max_total_tokens={refmod_max_tokens}. "
+                        "Reduce copies, lower latent_scale, or choose truncate."
+                    )
+                from dataclasses import replace
+                # Repeats go first. The rest shares the budget, so no selected RefMod is dropped.
+                copies = [entry.copies for entry, _ in entry_tokens]
+                while max(copies) > 1 and total_tok > refmod_max_tokens:
+                    i = max(range(len(copies)), key=copies.__getitem__)
+                    copies[i] -= 1
+                    total_tok -= entry_tokens[i][1]
+                share = min(1.0, refmod_max_tokens / total_tok) if total_tok > 0 else 1.0
+                logger.info("[Mie-Tela] Fitting %d RefMods into %d tokens (prompt-aware full-quality selection).", len(copies), refmod_max_tokens)
+                updated = []
+                for (entry, per_copy), count, bcap in zip(entry_tokens, copies, entry_bundle_caps):
+                    cap = max(1, int(per_copy * share)) if (share < 1 and per_copy) else 0
+                    if bcap > 0:
+                        cap = min(cap, bcap) if cap > 0 else bcap
+                    updated.append(replace(entry, copies=count, max_tokens=cap))
+                refmod_entries = tuple(updated)
+        if refmod_entries:
+            clear_refmod_cache()
         refmods = (*refmods, *refmod_entries)
+        use_crispvae = video_vae not in (None, "", "auto", SELECT_VAE) and _is_crispvae_file(video_vae)
+        gen_video_vae = VIDEO_VAE if use_crispvae else video_vae
         latent, audio, images = generate_latent(
-            checkpoint, prompt, geometry, seed, vram_budget, sampler, knots, loras,
+            checkpoint, gen_prompt, geometry, seed, vram_budget, sampler, knots, loras,
             pictures, reference_video, audio_input, first, last_frame, video_shift=video_shift, audio_mode=audio_mode,
             picture_megapixels=picture_megapixels, prompt_refs=prompt_refs, prompt_guides=prompt_guides,
-            text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae, preview=return_images and decode_images,
+            text_encoder=text_encoder, video_vae=gen_video_vae, audio_vae=audio_vae,
+            preview=return_images and decode_images and not use_crispvae,
             vae_tileshare=vae_tileshare, force_single_pass=force_single_pass, spark=spark,
             explicit_schedule=explicit_schedule, audio_shift=audio_shift, live_preview=live_preview,
             preview_settings={"interval": preview_interval, "size": preview_size, "frames": preview_frames,
@@ -852,22 +1011,85 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
             controlnet=controlnet, **({"canvas": canvas} if canvas is not None else {}),
         )
         if canvas is not None:
+            if audio_refine and audio_refine.get("enabled"):
+                raise ValueError("Tela Audio Refine Settings cannot be combined with H3 Canvas.")
             msg = "H3 Canvas composites pixels after decoding. Use images for the complete result."
             return io.NodeOutput(ExecutionBlocker(msg), trim_decoded_audio(audio, canvas.valid),
                                  images, ExecutionBlocker(msg))
         generated_audio = latent.pop("generated_audio", None)
-        return sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images,
-                               audio_vae=audio_vae, audio_latent=generated_audio,
-                               vae_cache=vae_cache, decode_images=decode_images)
+        if audio_refine and audio_refine.get("enabled"):
+            refined_video, generated_audio, audio, video_changed = apply_audio_refine(
+                latent["samples"], generated_audio, config=audio_refine,
+                model_type=model_type, prompt=prompt, checkpoint=checkpoint, loras=loras,
+                seed=seed, vram_budget=vram_budget, video_shift=video_shift, audio_shift=audio_shift,
+                spark=spark, residency_policy=AUTOMATIC if refine_passes else residency_policy,
+                host_options=host_options, text_encoder=text_encoder, video_vae=video_vae,
+                audio_vae=audio_vae, vae_cache=vae_cache, encode_conditions_fn=encode_conditions,
+                load_vae_fn=load_vae, refine_latent_fn=refine_latent, trim_fn=trim_decoded_audio,
+                attention_modes=ATTENTION_MODES, keep_comfy_models=bool(keep_comfy_models),
+                source_audio=audio, first=first, last=last_frame, pictures=pictures, guides=guides,
+                audio_references=audio_references, include_guide_audio=bool(include_guide_audio),
+                video_megapixels=video_megapixels, prompt_refs=prompt_refs, frame_locks=frame_locks,
+                add_frame_guides_fn=add_frame_guides, refmod_entries=refmod_entries,
+                refmod_max_tokens=refmod_max_tokens, refmod_budget_policy=refmod_budget_policy,
+                refmod_scramble_seed=refmod_scramble_seed, refmod_scramble_keep=refmod_scramble_keep,
+                plato_key=plato_key,
+            )
+            if video_changed:
+                latent = {**latent, "samples": refined_video}
+                images = None
+        if refine_passes:
+            pipeline_refmods = release_pipeline_refmods(refine_passes, refmod_entries)
+            refmod_entries = refmods = ()
+            if images is None:
+                images = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache).decode(latent["samples"])
+                if images.ndim == 5:
+                    images = images.flatten(0, 1)
+            images = run_refine_passes(
+                images, generated_audio, refine_passes, model_type=model_type, prompt=prompt,
+                checkpoint=checkpoint, loras=loras, sampler=sampler, seed=seed, vram_budget=vram_budget,
+                video_shift=video_shift, audio_shift=audio_shift, spark=spark,
+                residency_policy=residency_policy, host_options=host_options,
+                text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
+                vae_cache=vae_cache, encode_conditions_fn=encode_conditions,
+                load_vae_fn=load_vae, refine_latent_fn=refine_latent,
+                condition_video_vae=CONDITION_VIDEO_VAE,
+                pipeline_refmods=pipeline_refmods,
+                scheduler=scheduler,
+                plato_key=plato_key,
+            )
+        out = sampler_outputs(latent, audio, video_vae, return_images=return_images, images=images,
+                              audio_vae=audio_vae, audio_latent=generated_audio,
+                              vae_cache=vae_cache, decode_images=decode_images)
+        if owned_vae_cache:
+            vae_cache.clear()
+        return out
 
     # Replay bypasses Tela's reference encoder. Validate files before loading CLIP.
+    replay_prompt = prompt
+    if refmod_entries and audio_mode != "none":
+        existing_audio = len(audio_references) + (len(guides) if include_guide_audio else 0)
+        refmod_entries, replay_prompt, audio_bindings = bind_refmod_audio_to_prompt(
+            refmod_entries, prompt, existing_audio_count=existing_audio,
+        )
+        if audio_bindings:
+            desc_bind = ", ".join(f"{t or 'global'} -> <Audio {i}>" for i, t in audio_bindings)
+            logger.info("[Mie-Tela] RefMod replay voice binding: %s", desc_bind)
     if refmod_entries:
-        from .refmod_replay import replay_blocks
-        blocks = replay_blocks(refmod_entries)
+        blocks = replay_blocks(
+            refmod_entries,
+            max_total_tokens=refmod_max_tokens,
+            budget_policy=refmod_budget_policy,
+            scramble_seed=refmod_scramble_seed,
+            scramble_keep=refmod_scramble_keep,
+            compact_dtype=True,
+            prompt=prompt,
+        )
+        clear_refmod_cache()
         logger.info("Tela Ref2VA replay: %d RefMod entries, %d reference blocks.", len(refmod_entries), len(blocks))
     else:
         blocks = []
-    positive, clip = encode_conditions(model_type, geometry, prompt, first, last_frame, pictures,
+    positive, clip = encode_conditions(model_type, geometry, replay_prompt, first, last_frame, pictures,
                                        reference_video, reference_audio,
                                        text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
                                        vae_cache=vae_cache, audio_references=audio_references, more_guides=more_guides,
@@ -885,8 +1107,11 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     if blocks:
         positive = [[text, {**meta, "minimax_refs": [*(meta.get("minimax_refs") or ()), *blocks]}]
                     for text, meta in positive]
-    if audio_history_steps:
-        # The input contains just the audio prefix. Decode after the joint replay.
+    del blocks
+    has_audio_mask = audio_mask is not None and bool(torch.count_nonzero(audio_mask))
+    wants_replay_audio = bool(audio_history_steps) or has_audio_mask
+    if wants_replay_audio:
+        # The input contains an audio prefix or audio refine mask. Decode after the replay.
         out_audio = None
     elif preserved_audio is not None:
         # The segment API carries the original PCM alongside the AV conditioning.
@@ -900,13 +1125,20 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
     else:
         out_audio = silent_audio(frames)
     # ComfyUI tracks patchers by weak reference. Keep them alive through the VRAM handoff.
+    audio_refine_on = bool(audio_refine and audio_refine.get("enabled"))
     refined = refine_latent(video, audio_latent, positive, checkpoint, loras, sampler, schedule, seed, vram_budget,
-                            video_shift, spark=spark, audio_shift=audio_shift, residency_policy=residency_policy,
+                            video_shift, spark=spark, audio_shift=audio_shift,
+                            residency_policy=AUTOMATIC if (audio_refine_on or refine_passes) else residency_policy,
                             host_options=host_options, keep_comfy_models=bool(keep_comfy_models),
-                            video_mask=video_mask, audio_history_steps=audio_history_steps, drift_steps=drift_steps,
-                            prefix_noise_aug=prefix_noise_aug)
-    del clip
-    if audio_history_steps:
+                            video_mask=video_mask, audio_history_steps=audio_history_steps, audio_mask=audio_mask,
+                            drift_steps=drift_steps, prefix_noise_aug=prefix_noise_aug)
+    refine_base_positive = (
+        [[text.detach().to("cpu"), {k: v for k, v in meta.items() if k not in ("minimax_refs", "minimax_keyframes")}]
+         for text, meta in positive]
+        if (refine_passes or audio_refine_on) else None
+    )
+    del clip, positive
+    if wants_replay_audio:
         audio_latent = refined.pop("generated_audio")
         # ComfyUI's generic audio helper normalizes each clip independently.
         # Keep the H3 decoder's gain so the next segment matches Tela's PCM.
@@ -916,5 +1148,50 @@ def sample_h3(samples, start_from, model_type, checkpoint, prompt, sampler, step
         out_audio = {"waveform": wave.contiguous(), "sample_rate": rate}
     if preserved_audio is None:
         out_audio = trim_decoded_audio(out_audio, frames)
-    return sampler_outputs(refined, out_audio, video_vae, return_images=return_images, vae_cache=vae_cache,
-                           audio_vae=audio_vae, audio_latent=audio_latent, decode_images=decode_images)
+    if audio_refine_on:
+        refined_video, audio_latent, out_audio, video_changed = apply_audio_refine(
+            refined["samples"], audio_latent, config=audio_refine,
+            model_type=model_type, prompt=prompt, checkpoint=checkpoint, loras=loras,
+            seed=seed, vram_budget=vram_budget, video_shift=video_shift, audio_shift=audio_shift,
+            spark=spark, residency_policy=AUTOMATIC if refine_passes else residency_policy,
+            host_options=host_options, text_encoder=text_encoder, video_vae=video_vae,
+            audio_vae=audio_vae, vae_cache=vae_cache, encode_conditions_fn=encode_conditions,
+            load_vae_fn=load_vae, refine_latent_fn=refine_latent, trim_fn=trim_decoded_audio,
+            attention_modes=ATTENTION_MODES, keep_comfy_models=bool(keep_comfy_models),
+            source_audio=out_audio, first=first, last=last_frame, pictures=pictures, guides=guides,
+            audio_references=audio_references, include_guide_audio=bool(include_guide_audio),
+            video_megapixels=video_megapixels, prompt_refs=prompt_refs, frame_locks=frame_locks,
+            add_frame_guides_fn=add_frame_guides, refmod_entries=refmod_entries,
+            refmod_max_tokens=refmod_max_tokens, refmod_budget_policy=refmod_budget_policy,
+            refmod_scramble_seed=refmod_scramble_seed, refmod_scramble_keep=refmod_scramble_keep,
+            plato_key=plato_key, base_positive=refine_base_positive,
+        )
+        if video_changed:
+            refined = {**refined, "samples": refined_video}
+    images = None
+    if refine_passes:
+        pipeline_refmods = release_pipeline_refmods(refine_passes, refmod_entries)
+        refmod_entries = ()
+        images = load_vae(video_vae, CONDITION_VIDEO_VAE, cache=vae_cache).decode(refined["samples"])
+        if images.ndim == 5:
+            images = images.flatten(0, 1)
+        images = run_refine_passes(
+            images, audio_latent, refine_passes, model_type=model_type, prompt=prompt,
+            checkpoint=checkpoint, loras=loras, sampler=sampler, seed=seed, vram_budget=vram_budget,
+            video_shift=video_shift, audio_shift=audio_shift, spark=spark,
+            residency_policy=residency_policy, host_options=host_options,
+            text_encoder=text_encoder, video_vae=video_vae, audio_vae=audio_vae,
+            vae_cache=vae_cache, encode_conditions_fn=encode_conditions,
+            load_vae_fn=load_vae, refine_latent_fn=refine_latent,
+            condition_video_vae=CONDITION_VIDEO_VAE,
+            pipeline_refmods=pipeline_refmods,
+            scheduler=scheduler,
+            base_positive=refine_base_positive,
+            plato_key=plato_key,
+        )
+    out = sampler_outputs(refined, out_audio, video_vae, return_images=return_images, images=images,
+                          vae_cache=vae_cache, audio_vae=audio_vae, audio_latent=audio_latent,
+                          decode_images=decode_images)
+    if owned_vae_cache:
+        vae_cache.clear()
+    return out

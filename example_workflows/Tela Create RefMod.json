@@ -370,7 +370,28 @@
         "white-cat-cinema",
         1,
         30,
-        0
+        0,
+        "generic",
+        "",
+        "",
+        "f16",
+        0,
+        "encode",
+        16,
+        300,
+        0,
+        "truncate",
+        0.02,
+        1,
+        "none",
+        true,
+        "identity_hq",
+        "separate",
+        false,
+        "inherit",
+        "linear",
+        1,
+        true
       ],
       "widgets_values_named": {
         "video_vae": "MiniMax-H3\\minimax_h3_video_vae_int8_convrot.safetensors",
@@ -379,7 +400,28 @@
         "filename": "white-cat-cinema",
         "megapixels": 1,
         "max_seconds": 30,
-        "max_frames": 0
+        "max_frames": 0,
+        "concept_type": "generic",
+        "description": "",
+        "subfolder": "",
+        "dtype": "f16",
+        "background_retention": 0,
+        "mode": "encode",
+        "pool_size": 16,
+        "refinement_steps": 300,
+        "max_tokens": 0,
+        "budget_policy": "truncate",
+        "dedup_threshold": 0.02,
+        "multiplier": 1,
+        "curve": "none",
+        "align_causal_frames": true,
+        "preset": "identity_hq",
+        "multi_ref_mode": "separate",
+        "motion_only": false,
+        "curve_direction": "inherit",
+        "curve_shape": "linear",
+        "curve_value": 1,
+        "auto_optimize_images": true
       },
       "title": "Tela Create RefMod 🐑"
     },
@@ -402,10 +444,10 @@
       "inputs": [],
       "outputs": [],
       "widgets_values": [
-        "**中文**　换成自己的图片和声音，选对应的 H3 VAE 后运行。只存外形或声音时，断开另一项。视频只取画面。\n\n文件保存在 models/refmods，重名时自动编号。刷新后在 RefMod Options 选择新文件，或将 options 直连 Ref2VA。\n\n**English**　Choose your picture, voice and H3 VAEs. Disconnect unused inputs. Video supplies visuals only.\n\nRun to save under models/refmods. Duplicate names get a suffix. Refresh and select the saved file in RefMod Options, or connect options directly to Ref2VA."
+        "**中文**　换成自己的图片和声音，选对应的 H3 VAE 后运行。只存外形或声音时，断开另一项。连接带音轨的视频时会自动检测并加入声音。\n\n文件保存在 models/refmods，重名时自动编号。刷新后在 RefMod Options 选择新文件，或将 options 直连 Ref2VA。\n\n**English**　Choose your picture, voice and H3 VAEs. Disconnect unused inputs. Audio tracks in connected videos are automatically detected and included.\n\nRun to save under models/refmods. Duplicate names get a suffix. Refresh and select the saved file in RefMod Options, or connect options directly to Ref2VA."
       ],
       "widgets_values_named": {
-        "text": "**中文**　换成自己的图片和声音，选对应的 H3 VAE 后运行。只存外形或声音时，断开另一项。视频只取画面。\n\n文件保存在 models/refmods，重名时自动编号。刷新后在 RefMod Options 选择新文件，或将 options 直连 Ref2VA。\n\n**English**　Choose your picture, voice and H3 VAEs. Disconnect unused inputs. Video supplies visuals only.\n\nRun to save under models/refmods. Duplicate names get a suffix. Refresh and select the saved file in RefMod Options, or connect options directly to Ref2VA."
+        "text": "**中文**　换成自己的图片和声音，选对应的 H3 VAE 后运行。只存外形或声音时，断开另一项。连接带音轨的视频时会自动检测并加入声音。\n\n文件保存在 models/refmods，重名时自动编号。刷新后在 RefMod Options 选择新文件，或将 options 直连 Ref2VA。\n\n**English**　Choose your picture, voice and H3 VAEs. Disconnect unused inputs. Audio tracks in connected videos are automatically detected and included.\n\nRun to save under models/refmods. Duplicate names get a suffix. Refresh and select the saved file in RefMod Options, or connect options directly to Ref2VA."
       },
       "color": "#432",
       "bgcolor": "#653",

@@ -5,6 +5,8 @@ import torch.nn.functional as F
 from comfy import model_management, utils
 from comfy_api.latest import io
 
+from . import native_accel
+
 
 CATEGORY = "Mie/Tela/Post-processing"
 
@@ -119,6 +121,10 @@ class TelaColorMatch(io.ComfyNode):
             target = _measure(reference[:reference_frames], False)[0].mean(0)
         moments, cuts = _measure(images, detect_cuts)
         gain, bias = _corrections(moments, cuts, target, reference_frames, smoothing, strength)
+        if images.device.type == "cpu" and images.dtype == torch.float32 and images.is_contiguous():
+            fast = native_accel.rgb_affine_clamp_f32(images, gain, bias)
+            if fast is not None:
+                return io.NodeOutput(fast)
 
         def match(span, rgb):
             return rgb * gain[span, None, None].to(rgb.device) + bias[span, None, None].to(rgb.device)
@@ -176,6 +182,11 @@ class TelaH3Soft(io.ComfyNode):
         _validate(images, "images")
         if detail_softening == 0 and tone_strength == 0:
             return io.NodeOutput(images)
+        if (detail_softening == 0 and images.device.type == "cpu"
+                and images.dtype == torch.float32 and images.is_contiguous()):
+            fast = native_accel.h3_soft_tone_f32(images, tone_strength, exposure, contrast, saturation)
+            if fast is not None:
+                return io.NodeOutput(fast)
 
         def soft(span, rgb):
             if detail_softening:

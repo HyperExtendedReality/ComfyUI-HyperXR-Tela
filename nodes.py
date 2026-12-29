@@ -8,6 +8,7 @@ from comfy import model_management
 from comfy_api.latest import InputImpl, Types, io
 from PIL import Image
 
+from .amafloat_checkpoint import list_amaf_checkpoints, materialize_checkpoint, resolve_checkpoint
 from .backend import (
     MAX_REFERENCE_IMAGES, LoRA, Weights, allocate_comfy_task_directory, find_executable,
     prepare_vram_for_subprocess, render_command, run_render, runtime_cache_key, temporary_inputs, validate_reference_inputs,
@@ -36,6 +37,7 @@ TELA_MODEL_FIELDS = {
     "MieTelaRender": {**SAMPLER_MODEL_FIELDS, "lora": "loras"},
     "MieTelaAddLoRA": {"lora": "loras"},
     "MieTelaRefModOptions": {"refmod": "refmods"},
+    "MieTelaLoadRefMods": {"refmod": "refmods"},
     "MieTelaCreateRefMod": {"video_vae": "vae", "audio_vae": "vae"},
     "MieTelaRefVSRSettings": {"upscale_model": "latent_upscale_models"},
     "MieTelaImage": {"checkpoint": "diffusion_models", "text_encoder": "text_encoders",
@@ -107,20 +109,31 @@ def normalize_prompt_model_paths(data):
 
 
 def find_weight(category: str, filename: str) -> Path:
-    for candidate in folder_paths.get_filename_list(category):
-        if Path(candidate).name.casefold() == filename.casefold():
-            return Path(folder_paths.get_full_path_or_raise(category, candidate)).resolve()
+    candidates = folder_paths.get_filename_list(category)
+    target = filename.casefold()
+    for candidate in candidates:
+        if Path(candidate).name.casefold() == target:
+            return materialize_checkpoint(Path(folder_paths.get_full_path_or_raise(category, candidate)).resolve())
+    if target.endswith(".safetensors"):
+        amaf_target = target[:-len(".safetensors")] + ".amaf"
+        for candidate in candidates:
+            if Path(candidate).name.casefold() == amaf_target:
+                return materialize_checkpoint(Path(folder_paths.get_full_path_or_raise(category, candidate)).resolve())
     raise FileNotFoundError(f"Add {filename} to ComfyUI's {category} model paths.")
 
 
 def resolve_weight(category: str, selection: str, default_filename: str) -> Path:
     if selection in ("auto", None):
         return find_weight(category, default_filename)
-    return Path(folder_paths.get_full_path_or_raise(category, selection)).resolve()
+    return materialize_checkpoint(Path(folder_paths.get_full_path_or_raise(category, selection)).resolve())
 
 
 def checkpoint_names() -> list[str]:
-    return folder_paths.get_filename_list("diffusion_models") or [MISSING_CHECKPOINT]
+    names = list(folder_paths.get_filename_list("diffusion_models") or [])
+    for extra in list_amaf_checkpoints():
+        if extra not in names:
+            names.append(extra)
+    return names or [MISSING_CHECKPOINT]
 
 
 def save_reference(tensor, path: Path) -> Path | None:
@@ -131,10 +144,12 @@ def save_reference(tensor, path: Path) -> Path | None:
     frame = tensor[0].detach().cpu()
     if frame.ndim == 3 and frame.shape[-1] == 1:
         frame = frame.repeat(1, 1, 3)
+    elif frame.ndim == 3 and frame.shape[-1] == 4:
+        frame = frame[..., :3].clamp(0, 1) * frame[..., 3:4].clamp(0, 1)
     elif frame.ndim == 3 and frame.shape[-1] >= 3:
         frame = frame[..., :3]
     pixels = (frame.clamp(0, 1) * 255).byte().numpy()
-    Image.fromarray(pixels).save(path)
+    Image.fromarray(pixels).save(path, compress_level=0)
     return path
 
 
@@ -327,7 +342,7 @@ class TelaRender(TelaRuntimeNode):
         )
         executable = find_executable()
         weights = Weights(
-            checkpoint=Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve(),
+            checkpoint=resolve_checkpoint(checkpoint),
             text_encoder=find_weight("text_encoders", ENCODER),
             video_vae=find_weight("vae", VIDEO_VAE),
             audio_vae=find_weight("vae", AUDIO_VAE),

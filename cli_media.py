@@ -11,8 +11,10 @@ import folder_paths
 from comfy import model_management
 from comfy_api.latest import io
 
-from .backend import (find_executable, metadata_arguments, prepare_vram_for_subprocess, require_prefix_noise,
-                      run_output_process, spectral_wire_options, tela_subprocess_env)
+from . import native_accel
+from .amafloat_checkpoint import materialize_checkpoint, resolve_checkpoint
+from .backend import (find_executable, fit_vram_budget_for_preflight, metadata_arguments, prepare_vram_for_subprocess,
+                      require_prefix_noise, run_output_process, spectral_wire_options, tela_subprocess_env)
 from .latent_node import gate_reblock_reuse
 from .latent_worker import option_items
 from .nodes import ordered_reference_pictures, save_reference
@@ -110,7 +112,9 @@ def weight_input(name, category, label):
 def weight_path(category, selection):
     if not selection or selection == SELECT:
         raise ValueError(f"Choose a file from {category}.")
-    return Path(folder_paths.get_full_path_or_raise(category, selection)).resolve()
+    if category == "diffusion_models":
+        return resolve_checkpoint(selection)
+    return materialize_checkpoint(Path(folder_paths.get_full_path_or_raise(category, selection)).resolve())
 
 
 def pictures_input():
@@ -157,6 +161,12 @@ def run_cli(task, build, name, *, vram_budget=None, keep_comfy_models=False):
         i = command.index("--spectral") + 1
         command[i] = spectral_wire_options({"spectral": command[i]}, executable)["spectral"]
     prepare_vram_for_subprocess(model_management, vram_budget=vram_budget, keep_comfy_models=keep_comfy_models)
+    clamped = fit_vram_budget_for_preflight(vram_budget, model_management)
+    if clamped:
+        if "--vram-budget" in command:
+            command[command.index("--vram-budget") + 1] = clamped
+        else:
+            command.extend(("--vram-budget", clamped))
     try:
         run_output_process(command, output, model_management.throw_exception_if_processing_interrupted,
                            name, cwd=task, env=tela_subprocess_env(executable))
@@ -169,6 +179,7 @@ def run_cli(task, build, name, *, vram_budget=None, keep_comfy_models=False):
 def _components_to_file(components, path):
     """Lossless RGB and floating-point PCM for connections without an original file."""
     import av
+    import torch
 
     frames = components.images
     rate = Fraction(components.frame_rate).limit_denominator(1_000_000)
@@ -191,7 +202,17 @@ def _components_to_file(components, path):
             cursor = 0
         for idx, tensor in enumerate(frames):
             model_management.throw_exception_if_processing_interrupted()
-            pixels = tensor.detach().cpu()[..., :3].clamp(0, 1).mul(255).round().byte().contiguous().numpy()
+            detached = tensor.detach()
+            if detached.shape[-1] == 4:
+                rgb = (detached[..., :3].clamp(0, 1) * detached[..., 3:4].clamp(0, 1)).contiguous()
+            else:
+                rgb = detached[..., :3]
+            if rgb.device.type == "cpu" and rgb.dtype == torch.float32 and rgb.is_contiguous():
+                pixels = native_accel.f32_to_u8_round(rgb)
+            else:
+                pixels = None
+            if pixels is None:
+                pixels = rgb.cpu().clamp(0, 1).mul(255).round().byte().contiguous().numpy()
             frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
             frame.pts, frame.time_base = idx, 1 / rate
             container.mux(video.encode(frame))

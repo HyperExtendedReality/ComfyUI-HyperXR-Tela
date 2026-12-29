@@ -15,9 +15,11 @@ from .latent_node import TelaPikaLatent
 from .output_latent import TelaLoadLatentFromOutput
 from .legacy_controls import upgrade_prompt
 from .segment_node import TelaContinuationSettings, TelaDriftControl, TelaSegmentSamplerV1
+from .continuum_node import TelaContinuumDirector
 from .nodes import TelaAddLoRA, TelaRender, register_plato_keys
 from .refine_node import TelaRefineLatent
 from .runtime_node import TelaCheckRuntime, register_routes
+from .perf_node import TelaPerfReport, TelaTflopsChecker
 from .residency import register_lifecycle
 from .sampler_node import TelaFL2VASampler, TelaH3Sampler, TelaRef2VASampler
 from .sampler_v2 import (
@@ -28,9 +30,12 @@ from .sampler_v2 import (
     TelaJoinH3Segments, TelaPrepareContinuation, TelaRef2VASamplerV2, TelaRef2VATailPins, TelaRuntimeSettings, TelaWindowSettings,
 )
 
-from .refmod_options import TelaRefModOptions, register_refmods
+from .refmod_options import TelaLoadRefMods, TelaRefModOptions, register_refmods
 from .create_refmod import TelaCreateRefMod
-from .sampler_v2 import TelaStepCacheSettings
+from .tagged_images import TelaLoadTaggedImage, TelaTagImage
+from .sampler_v2 import TelaBodyRefineSettings, TelaFaceRefineSettings, TelaFaceRefineV2Settings, TelaStepCacheSettings
+from .audio_refine_node import TelaAudioRefine, TelaAudioRefineSettings
+from .face_refine_node import TelaFaceRefineVideo
 from .tuning_node import TelaTuningSettings
 from .media_v2 import TelaIdeogramCanvasV2
 from .refvsr_node import TelaRefVSRSettings, TelaRefVSRVideo, TelaVideoEncodingOptions
@@ -56,18 +61,18 @@ class TelaExtension(ComfyExtension):
                 server._mie_tela_controls = True
 
     async def get_node_list(self):
-        return [TelaFL2VASampler, TelaRef2VASampler, TelaCheckRuntime, TelaAddLoRA,
+        return [TelaFL2VASampler, TelaRef2VASampler, TelaCheckRuntime, TelaPerfReport, TelaTflopsChecker, TelaAddLoRA,
                 TelaRender, TelaH3Sampler, TelaPikaLatent, TelaRefineLatent, TelaImage,
                 TelaFL2VASamplerV2, TelaRef2VASamplerV2, TelaH3Models, TelaH3Canvas,
                 TelaFaceDetection, TelaFaceBlend,
                 TelaRuntimeSettingsV2, TelaUpscalerOptionsV2, TelaRef2VAFramePinsV2,
                 TelaRuntimeSettings, TelaWindowSettings, TelaPreviewSettings, TelaGuidanceSettings, TelaSpectralSettings,
                 TelaPrefixNoiseOptions,
-                TelaFL2VAReferences, TelaRefModOptions, TelaCreateRefMod,
-                TelaStepCacheSettings, TelaTuningSettings, TelaIdeogramCanvasV2, TelaRefVSRSettings, TelaRefVSRVideo,
+                TelaFL2VAReferences, TelaLoadRefMods, TelaRefModOptions, TelaCreateRefMod, TelaLoadTaggedImage, TelaTagImage,
+                TelaStepCacheSettings, TelaTuningSettings, TelaFaceRefineSettings, TelaFaceRefineV2Settings, TelaBodyRefineSettings, TelaFaceRefineVideo, TelaAudioRefineSettings, TelaAudioRefine, TelaIdeogramCanvasV2, TelaRefVSRSettings, TelaRefVSRVideo,
                 TelaVideoEncodingOptions,
                 TelaRef2VAReferencesV2, TelaRef2VAReferences, TelaRef2VAFramePins, TelaRef2VATailPins, TelaJoinH3Segments,
-                TelaPrepareContinuation, TelaSegmentSamplerV1, TelaDriftControl, TelaLoadLatentFromOutput,
+                TelaPrepareContinuation, TelaSegmentSamplerV1, TelaContinuumDirector, TelaDriftControl, TelaLoadLatentFromOutput,
                 TelaContinuationSettings, TelaNativeUpscaleSettings, TelaColorMatch, TelaH3Soft,
                 TelaIdeogramImage, TelaImageUpscaler, TelaVideoUpscaler, TelaViggleRemake,
                 TelaIdeogramOptions, TelaH3ImageOptions, TelaViggleOptions, TelaUpscalerOptions,

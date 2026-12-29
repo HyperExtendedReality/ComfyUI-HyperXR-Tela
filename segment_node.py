@@ -232,15 +232,16 @@ def sample_segment(model, mode, prompt, samples, start_from, sampler, steps, den
     # Keep the audio encoder available for conditioning and the final PCM decode.
     vae_cache = {}
 
-    def run(weights, target, start, track=None, audio_steps=0, prefix=None):
+    def run(weights, target, start, track=None, audio_steps=0, prefix=None, *, allow_audio_refine=True):
         nonlocal calls
         progressive = dynamic and start == "input latent"
+        run_settings = settings if allow_audio_refine else {k: v for k, v in settings.items() if k != "audio_refine"}
         result = sample_h3(model_type=mode, prompt=prompt, samples=target, start_from=start,
                            sampler=sampler, steps=steps, denoise=denoise, seed=seed,
                            strict_runtime_options=True, decode_images=False, preserved_audio=track,
                            audio_history_steps=audio_steps, audio_prefix=prefix, vae_cache=vae_cache,
                            drift_steps=history if progressive else 0,
-                           **weights, **(references or {}), **settings)
+                           **weights, **(references or {}), **run_settings)
         video, audio, _, av = result.args
         if isinstance(av, ExecutionBlocker):
             raise RuntimeError(av.message or "Unable to produce the H3 AV latent.")
@@ -254,62 +255,65 @@ def sample_segment(model, mode, prompt, samples, start_from, sampler, steps, den
     separate_model = (continuation_mode != "audio_only" and continuation_model is not None
                       and continuation_model != model)
     active = denoise != 0 or settings.get("sigmas") is not None
-    if continuing and continuation_mode == "video_only":
-        if (active and not dynamic and not separate_model and refs.get("source_audio") is None
-                and _video_replay_available()):
-            sound = silent_history(history_frames, model["audio_vae"], cache=vae_cache)
-    elif continuing:
-        if not active:
-            raise ValueError("Continuation requires active sampling.")
-        if refs.get("source_audio") is not None:
-            raise ValueError("Disconnect Keep Audio to generate audio, or select video_only for a fixed track.")
-        sound = previous_sound(previous)
-        path = audio_continuation_path()
-        # Step-wise video masks need fixed PCM. An explicitly separate continuation
-        # model also needs the original model to generate the soundtrack first.
-        if path == "window" or dynamic or separate_model:
-            if ordered_reference_audio(refs.get("reference_audio"), refs.get("additional_reference_audio")):
-                reasons = []
-                if separate_model:
-                    diff = sorted(k for k in model.keys() | continuation_model.keys()
-                                  if model.get(k) != continuation_model.get(k))
-                    reasons.append(f"disconnect continuation_model (different fields: {', '.join(diff)})")
-                if dynamic:
-                    reasons.append("set drift_control to off or anchor")
-                if path == "window":
-                    reasons.append("update to Tela v0.5.20 with replay audio")
-                raise ValueError("Windowed audio history cannot use separate voice clips. To keep both, "
-                                 + " and ".join(reasons) + ". Otherwise remove voice references or select video_only.")
-            prefix = history_pcm(previous, sound, history_frames, model["audio_vae"])
+    try:
+        if continuing and continuation_mode == "video_only":
+            if (active and not dynamic and not separate_model and refs.get("source_audio") is None
+                    and _video_replay_available()):
+                sound = silent_history(history_frames, model["audio_vae"], cache=vae_cache)
+        elif continuing:
+            if not active:
+                raise ValueError("Continuation requires active sampling.")
+            if refs.get("source_audio") is not None:
+                raise ValueError("Disconnect Keep Audio to generate audio, or select video_only for a fixed track.")
+            sound = previous_sound(previous)
+            path = audio_continuation_path()
+            # Step-wise video masks need fixed PCM. An explicitly separate continuation
+            # model also needs the original model to generate the soundtrack first.
+            if path == "window" or dynamic or separate_model:
+                if ordered_reference_audio(refs.get("reference_audio"), refs.get("additional_reference_audio")):
+                    reasons = []
+                    if separate_model:
+                        diff = sorted(k for k in model.keys() | continuation_model.keys()
+                                      if model.get(k) != continuation_model.get(k))
+                        reasons.append(f"disconnect continuation_model (different fields: {', '.join(diff)})")
+                    if dynamic:
+                        reasons.append("set drift_control to off or anchor")
+                    if path == "window":
+                        reasons.append("update to Tela v0.5.20 with replay audio")
+                    raise ValueError("Windowed audio history cannot use separate voice clips. To keep both, "
+                                     + " and ".join(reasons) + ". Otherwise remove voice references or select video_only.")
+                prefix = history_pcm(previous, sound, history_frames, model["audio_vae"])
 
-    if previous is None:
-        video, audio, av = run(model, samples, start_from, original_audio)
-    elif sound is not None and prefix is None:
-        target, steps_audio = audio_history_target(
-            previous, sound, samples, frames, history_frames, continuation_mode != "audio_only"
-        )
-        video, audio, av = run(model, target, "input latent", audio_steps=steps_audio)
-    elif continuation_mode == "audio_only":
-        # Normal generation can return the continued audio and fresh picture together.
-        video, audio, av = run(model, samples, start_from, original_audio, prefix=prefix)
-    else:
-        refining = start_from == "input latent"
-        if refining:
-            target = samples
+        if previous is None:
+            video, audio, av = run(model, samples, start_from, original_audio)
+        elif sound is not None and prefix is None:
+            target, steps_audio = audio_history_target(
+                previous, sound, samples, frames, history_frames, continuation_mode != "audio_only"
+            )
+            video, audio, av = run(model, target, "input latent", audio_steps=steps_audio)
+        elif continuation_mode == "audio_only":
+            # Normal generation can return the continued audio and fresh picture together.
+            video, audio, av = run(model, samples, start_from, original_audio, prefix=prefix)
         else:
-            # Lock the sound prefix first, then carry the whole track into masked video replay.
-            _, original_audio, target = run(model, samples, "empty latent", prefix=prefix)
-        prepared = TelaPrepareContinuation.execute(
-            previous, history_frames, frames - history_frames, target_av=target, keep_target_video=refining
-        ).args[0]
-        video, audio, av = run(continuation_model or model, prepared, "input latent", original_audio)
-    if reference is not None and anchor_strength:
-        video, av = _anchor_tail(video, av, reference, history, anchor_strength)
-    logger.info("Tela segment V1 | %s | %s | seed %s | frames %s | history %s | render_calls %s",
-                mode, start_from, seed, frames, history_frames, calls)
-    # Keep an independent snapshot so in-place edits cannot also change the comparison target.
-    snapshot = split_latents(av)[1].detach().clone()
-    return video, audio, {**av, "_mie_tela_pcm": audio, "_mie_tela_pcm_latent": snapshot}, calls
+            refining = start_from == "input latent"
+            if refining:
+                target = samples
+            else:
+                # Lock the sound prefix first, then carry the whole track into masked video replay.
+                _, original_audio, target = run(model, samples, "empty latent", prefix=prefix, allow_audio_refine=False)
+            prepared = TelaPrepareContinuation.execute(
+                previous, history_frames, frames - history_frames, target_av=target, keep_target_video=refining
+            ).args[0]
+            video, audio, av = run(continuation_model or model, prepared, "input latent", original_audio)
+        if reference is not None and anchor_strength:
+            video, av = _anchor_tail(video, av, reference, history, anchor_strength)
+        logger.info("Tela segment V1 | %s | %s | seed %s | frames %s | history %s | render_calls %s",
+                    mode, start_from, seed, frames, history_frames, calls)
+        # Keep an independent snapshot so in-place edits cannot also change the comparison target.
+        snapshot = split_latents(av)[1].detach().clone()
+        return video, audio, {**av, "_mie_tela_pcm": audio, "_mie_tela_pcm_latent": snapshot}, calls
+    finally:
+        vae_cache.clear()
 
 
 class TelaContinuationSettings(io.ComfyNode):

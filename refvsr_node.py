@@ -30,12 +30,15 @@ class TelaRefVSRSettings(io.ComfyNode):
 
     @classmethod
     def execute(cls, upscale_model, scale=2., denoise=0.5, steps=2, options=None, refine_sampler=SAME_SAMPLER,
-                stage2_spark_warmup_mode="default", stage2_spark_warmup=0.):
+                stage2_spark_warmup_mode="default", stage2_spark_warmup=0.,
+                stage2_spark_route="default", stage2_spark_topk=0., stage2_spark_top_p=0., stage2_spark_tau=0.):
         if type(steps) is not int or steps not in (1, 2) or not 0 < denoise <= 1 or not 1 <= scale <= 4:
             raise ValueError("RefVSR requires 1 or 2 steps, denoise in (0, 1] and scale from 1 to 4.")
         spec = dict(mode="refvsr", path=str(weight_path("latent_upscale_models", upscale_model)),
                     scale=scale, denoise=denoise, steps=steps)
-        set_stage2_warmup(spec, stage2_spark_warmup_mode, stage2_spark_warmup)
+        set_stage2_warmup(spec, stage2_spark_warmup_mode, stage2_spark_warmup,
+                          route=stage2_spark_route, topk=stage2_spark_topk,
+                          top_p=stage2_spark_top_p, tau=stage2_spark_tau)
         if sampler := refine_sampler_value(refine_sampler):
             spec["refine_sampler"] = sampler
         return io.NodeOutput({**(options or {}), "native_upscale": spec})

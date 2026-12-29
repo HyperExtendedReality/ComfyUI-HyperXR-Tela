@@ -47,10 +47,13 @@ class NodesHelperTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
             rgba = torch.ones((1, 4, 6, 4), dtype=torch.float32)
+            rgba[:, :2, :, 3] = 0.0  # Transparent top half must premultiply to black
             rgba_path = nodes.save_reference(rgba, root / "rgba.png")
             with Image.open(rgba_path) as img:
                 self.assertEqual(img.mode, "RGB")
                 self.assertEqual(img.size, (6, 4))
+                self.assertEqual(img.getpixel((0, 0)), (0, 0, 0))
+                self.assertEqual(img.getpixel((0, 3)), (255, 255, 255))
 
             gray = torch.full((1, 4, 6, 1), 0.5, dtype=torch.float32)
             gray_path = nodes.save_reference(gray, root / "gray.png")

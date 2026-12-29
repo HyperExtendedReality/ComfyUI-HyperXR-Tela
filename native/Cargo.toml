@@ -1,0 +1,15 @@
+[package]
+name = "mie_tela_native"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency Rust CPU kernels for ComfyUI-Mie-Tela face refine and RefMods."
+
+[lib]
+name = "mie_tela_native"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

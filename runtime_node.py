@@ -701,20 +701,163 @@ async def check_runtime_endpoint(request):
 async def refmod_info_endpoint(request):
     from safetensors import SafetensorError
     from .refmod_options import file_entries
-    from .refmod_replay import file_counts
+    from .refmod_replay import file_counts, file_info
 
     name = request.query.get("file")
 
     def inspect_file():
         # Reuse the node's catalog lookup. Never open a path supplied by the client.
         entry = next(file_entries(name, 1., 1, "[]"), None)
-        return file_counts(entry.source) if entry else None
+        if not entry:
+            return None
+        counts = file_counts(entry.source)
+        if isinstance(counts, dict) and "tokens" not in counts and entry.source.is_file():
+            return file_info(entry.source)
+        return counts
 
     try:
-        counts = await asyncio.to_thread(inspect_file)
+        info = await asyncio.to_thread(inspect_file)
     except (OSError, ValueError, TypeError, SafetensorError, RecursionError):
-        counts = None
-    return web.json_response(counts, headers={"Cache-Control": "no-store"})
+        info = None
+    return web.json_response(info, headers={"Cache-Control": "no-store"})
+
+
+_CONTINUUM_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
+_CONTINUUM_VIDEO_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv", ".avi"})
+_CONTINUUM_MAX_IMAGE_BYTES = 64 * 1024 * 1024
+_CONTINUUM_MAX_VIDEO_BYTES = 512 * 1024 * 1024
+
+
+async def continuum_upload_endpoint(request):
+    from urllib.parse import quote
+    import folder_paths
+
+    reader = await request.multipart()
+    field = await reader.next()
+    while field is not None and field.name != "file":
+        field = await reader.next()
+    if field is None:
+        return web.json_response({"error": "Missing 'file' field."}, status=400)
+
+    raw_name = Path(field.filename or "upload").name
+    ext = Path(raw_name).suffix.lower()
+    if ext in _CONTINUUM_IMAGE_EXTS:
+        kind = "image"
+        max_bytes = _CONTINUUM_MAX_IMAGE_BYTES
+    elif ext in _CONTINUUM_VIDEO_EXTS:
+        kind = "video"
+        max_bytes = _CONTINUUM_MAX_VIDEO_BYTES
+    else:
+        return web.json_response({"error": f"Unsupported media type: {ext or 'unknown'}."}, status=400)
+
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(raw_name).stem).strip("._-") or kind
+    stem = stem[:48]
+    filename = f"{stem}_{secrets.token_hex(4)}{ext}"
+
+    input_root = Path(folder_paths.get_input_directory()).resolve()
+    dest_dir = (input_root / "tela_continuum").resolve()
+    if input_root not in dest_dir.parents:
+        return web.json_response({"error": "Invalid continuum media directory."}, status=500)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = (dest_dir / filename).resolve()
+    if dest_dir not in dest_path.parents:
+        return web.json_response({"error": "Invalid upload filename."}, status=400)
+
+    written = 0
+    try:
+        with dest_path.open("wb") as handle:
+            while True:
+                chunk = await field.read_chunk(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise ValueError(f"File exceeds {max_bytes // (1024 * 1024)} MiB limit.")
+                handle.write(chunk)
+    except ValueError as err:
+        dest_path.unlink(missing_ok=True)
+        return web.json_response({"error": str(err)}, status=413)
+    except OSError as err:
+        dest_path.unlink(missing_ok=True)
+        return web.json_response({"error": f"Failed to save upload: {err}"}, status=500)
+
+    rel_name = f"tela_continuum/{filename}"
+    url = f"/view?filename={quote(filename)}&subfolder=tela_continuum&type=input"
+    return web.json_response(
+        {"name": rel_name, "filename": filename, "subfolder": "tela_continuum", "kind": kind, "url": url},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+_CONTINUUM_ASSET_EXTS = frozenset({".mp4", ".jpg"})
+
+
+async def continuum_timeline_get_endpoint(request):
+    from .continuum_node import build_timeline_payload
+
+    run_id = request.query.get("run_id", "")
+    try:
+        payload = await asyncio.to_thread(build_timeline_payload, run_id)
+    except ValueError as err:
+        return web.json_response({"error": str(err)}, status=400)
+    except OSError as err:
+        return web.json_response({"error": str(err)}, status=500)
+    return web.json_response(payload, headers={"Cache-Control": "no-store"})
+
+
+async def continuum_timeline_post_endpoint(request):
+    from .continuum_node import clear_chunk_active_take, delete_chunk_take, select_chunk_take
+
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON body."}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"error": "Expected JSON object."}, status=400)
+    action = str(body.get("action") or "").strip()
+    run_id = str(body.get("run_id") or "").strip()
+    chunk_id = str(body.get("chunk_id") or "").strip()
+    take_id = str(body.get("take_id") or "").strip()
+    try:
+        if action == "select_take":
+            payload = await asyncio.to_thread(select_chunk_take, run_id, chunk_id, take_id)
+        elif action == "delete_take":
+            payload = await asyncio.to_thread(delete_chunk_take, run_id, chunk_id, take_id)
+        elif action == "clear_active_take":
+            payload = await asyncio.to_thread(clear_chunk_active_take, run_id, chunk_id)
+        else:
+            return web.json_response({"error": f"Unsupported action: {action!r}."}, status=400)
+    except ValueError as err:
+        return web.json_response({"error": str(err)}, status=400)
+    except FileNotFoundError as err:
+        return web.json_response({"error": str(err)}, status=404)
+    except OSError as err:
+        return web.json_response({"error": str(err)}, status=500)
+    return web.json_response(payload, headers={"Cache-Control": "no-store"})
+
+
+async def continuum_asset_endpoint(request):
+    from .continuum_node import _cache_dir, _chunk_takes_dir, _validate_token_id
+
+    run_id = request.query.get("run_id", "")
+    chunk_id = request.query.get("chunk_id", "")
+    filename = request.query.get("file", "")
+    try:
+        cache_root = _cache_dir(run_id)
+        cdir = _chunk_takes_dir(cache_root, chunk_id)
+        safe_file = _validate_token_id(filename, "file")
+    except ValueError as err:
+        return web.json_response({"error": str(err)}, status=400)
+    ext = Path(safe_file).suffix.lower()
+    if ext not in _CONTINUUM_ASSET_EXTS:
+        return web.json_response({"error": "Unsupported continuum asset type."}, status=400)
+    target = (cdir / safe_file).resolve()
+    if cdir not in target.parents or not target.is_file():
+        return web.json_response({"error": "Continuum asset not found."}, status=404)
+    return web.FileResponse(
+        target,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 def register_routes(server_instance=None):
@@ -726,6 +869,10 @@ def register_routes(server_instance=None):
         return False
     instance.routes.post("/mie/tela/check-runtime")(check_runtime_endpoint)
     instance.routes.get("/mie/tela/refmod-info")(refmod_info_endpoint)
+    instance.routes.post("/mie/tela/continuum-upload")(continuum_upload_endpoint)
+    instance.routes.get("/mie/tela/continuum-timeline")(continuum_timeline_get_endpoint)
+    instance.routes.post("/mie/tela/continuum-timeline")(continuum_timeline_post_endpoint)
+    instance.routes.get("/mie/tela/continuum-asset")(continuum_asset_endpoint)
     instance.add_on_prompt_handler(normalize_prompt_model_paths)
     _registered_servers.add(key)
     return True

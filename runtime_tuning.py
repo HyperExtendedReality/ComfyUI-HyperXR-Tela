@@ -13,8 +13,10 @@ QKV_CHUNK_MODES = ("default", "auto", "off", "Custom")
 QKV_CHUNK_STEP = 64
 QKV_CHUNK_DEFAULT_ROWS = 4096
 QKV_CHUNK_MAX_ROWS = 65536
-SPARK_TUNING_MODES = ("default", "Custom")
+SPARK_TUNING_MODES = ("default", "Custom", "Adaptive")
+SPARK_ROUTE_MODES = ("adaptive", "sol", "topk")
 SPARK_DEFAULTS = {"topk": 0.2, "warmup": 0.2, "min_rows": 12288}
+SPARK_ADAPTIVE_DEFAULTS = {"route": "adaptive", "top_p": 0.9, "tau": 1.0}
 SPARK_MAX_MIN_ROWS = 1048576
 REUSE_MODES = ("default", "on", "off")
 REUSE_SCHEDULES = ("default", "adaptive", "flat")
@@ -61,14 +63,23 @@ def qkv_chunk_value(value):
 
 
 def spark_tuning_value(value):
-    """None for default, else the topk, warmup and min_rows of the Spark Tuning control."""
+    """None for default, else the topk, warmup and min_rows (plus adaptive route/top_p/tau) of Spark Tuning."""
     mode, children = _mode("spark_tuning", value, SPARK_TUNING_MODES)
     if mode == "default":
         return None
     values = {**SPARK_DEFAULTS, **children}
-    return {"topk": _number("Spark Top-K", values["topk"], float),
-            "warmup": _number("Spark Warmup", values["warmup"], float),
-            "min_rows": _number("Spark Min Rows", values["min_rows"], int)}
+    out = {"topk": _number("Spark Top-K", values["topk"], float),
+           "warmup": _number("Spark Warmup", values["warmup"], float),
+           "min_rows": _number("Spark Min Rows", values["min_rows"], int)}
+    if mode == "Adaptive":
+        adaptive = {**SPARK_ADAPTIVE_DEFAULTS, **children}
+        route = adaptive["route"]
+        if route not in SPARK_ROUTE_MODES:
+            raise ValueError(f"Spark Route must be one of {', '.join(SPARK_ROUTE_MODES)}, got {route!r}.")
+        out["route"] = route
+        out["top_p"] = _number("Spark Top-P", adaptive["top_p"], float)
+        out["tau"] = _number("Spark Tau", adaptive["tau"], float)
+    return out
 
 
 def reuse_value(value):
@@ -132,6 +143,12 @@ def tuning_options(*, cuda_graph="default", qkv_chunk="default", spark_tuning=No
         options["spark-topk"] = f"{spark_tuning['topk']:g}"
         options["spark-warmup"] = f"{spark_tuning['warmup']:g}"
         options["spark-min-rows"] = str(spark_tuning["min_rows"])
+        if "route" in spark_tuning:
+            options["spark-route"] = spark_tuning["route"]
+        if "top_p" in spark_tuning:
+            options["spark-top-p"] = f"{spark_tuning['top_p']:g}"
+        if "tau" in spark_tuning:
+            options["spark-tau"] = f"{spark_tuning['tau']:g}"
     if reuse:
         # In this order: reuse= and reuse-blocks= both reset the schedule in Tela.
         options["reuse"] = reuse["mode"]

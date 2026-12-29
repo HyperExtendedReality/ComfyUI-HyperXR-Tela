@@ -572,8 +572,17 @@ def latent_upscaler_argument(spec):
         value += f":steps={int(spec['refine_steps'])}"
     if spec.get("refine_sampler"):
         value += f":sampler={spec['refine_sampler']}"
-    if spec.get("stage2_spark_warmup") is not None and mode != "upscale_only":
-        value += f":spark-warmup={spec['stage2_spark_warmup']:.9g}"
+    if mode != "upscale_only":
+        if spec.get("stage2_spark_warmup") is not None:
+            value += f":spark-warmup={spec['stage2_spark_warmup']:.9g}"
+        if spec.get("stage2_spark_route"):
+            value += f":spark-route={spec['stage2_spark_route']}"
+        if spec.get("stage2_spark_topk") is not None:
+            value += f":spark-topk={spec['stage2_spark_topk']:.9g}"
+        if spec.get("stage2_spark_top_p") is not None:
+            value += f":spark-top-p={spec['stage2_spark_top_p']:.9g}"
+        if spec.get("stage2_spark_tau") is not None:
+            value += f":spark-tau={spec['stage2_spark_tau']:.9g}"
     return value
 
 
@@ -604,8 +613,8 @@ def controlnet_argument(model, spec):
 
 
 def generation_options(job, abi=2):
-    if job["sampler"] == "res_multistep" and abi < 5:
-        raise ValueError(f"res_multistep requires Tela v0.5.8 (H3 ABI 5). {UPGRADE_TELA_HINT}")
+    if job["sampler"] in ("res_multistep", "er_sde") and abi < 5:
+        raise ValueError(f"{job['sampler']} requires Tela v0.5.8 (H3 ABI 5). {UPGRADE_TELA_HINT}")
     pins = job.get("pins") or ()
     if abi < 5 and None in pins:
         raise ValueError(f"Ref2VA frame locks with ordinary reference pictures require Tela v0.5.8 or newer. {UPGRADE_TELA_HINT}")
@@ -625,8 +634,10 @@ def generation_options(job, abi=2):
         f"audio-vae={job['audio_vae']}", f"tokenizer={job['tokenizer']}",
         f"vram-budget={job['vram_budget']}", f"sampler={job['sampler']}",
     ]
+    host_opts = dict(job.get("host_options") or {})
+    spark_route_override = host_opts.pop("spark-route", None)
     # Video Decoder Precision (quant=) has to follow video-vae-decode=, which resets it.
-    options.extend(f"{key}={value}" for key, value in option_items(job.get("host_options")))
+    options.extend(f"{key}={value}" for key, value in option_items(host_opts))
     # In ABI 4, a positive steps option clears explicit knots during engine configuration.
     if not job.get("explicit_schedule"):
         options.append(f"steps={len(knots.split(',')) - 1}")
@@ -648,6 +659,8 @@ def generation_options(job, abi=2):
     options.extend(generation_window_options(job, abi))
     if job.get("spark") is not None:
         options.append(f"spark={job['spark']}")
+    if spark_route_override is not None:
+        options.append(f"spark-route={spark_route_override}")
     reblock_reuse = (job.get("window_settings") or {}).get("reblock_reuse")
     if reblock_reuse:
         options.append(f"spark-reblock-reuse={reblock_reuse}")
@@ -1235,6 +1248,38 @@ def device_options(job, options):
     return [*options, f"device={job['device']}"] if "device" in job else options
 
 
+def _apply_vram_budget_override(job, override):
+    """Apply a preflight-clamped vram-budget string across generation, still, and replay jobs."""
+    if not override:
+        return
+    if "options" in job and isinstance(job["options"], list):
+        replaced = False
+        updated = []
+        for opt in job["options"]:
+            if isinstance(opt, str) and opt.startswith("vram-budget="):
+                updated.append(f"vram-budget={override}")
+                replaced = True
+            else:
+                updated.append(opt)
+        if not replaced:
+            updated.append(f"vram-budget={override}")
+        job["options"] = updated
+    if "image_options" in job and isinstance(job["image_options"], list):
+        replaced = False
+        updated = []
+        for opt in job["image_options"]:
+            if isinstance(opt, str) and opt.startswith("vram-budget="):
+                updated.append(f"vram-budget={override}")
+                replaced = True
+            else:
+                updated.append(opt)
+        if not replaced:
+            updated.append(f"vram-budget={override}")
+        job["image_options"] = updated
+    if "vram_budget" in job:
+        job["vram_budget"] = override
+
+
 def serve_worker():
     commands = sys.stdin.buffer
     if os.name != "nt":
@@ -1267,6 +1312,8 @@ def serve_worker():
                     config = Path(message["config"])
                     job = json.loads(config.read_text(encoding="utf-8"))
                     job["device"] = message["device"]
+                    if message.get("vram_budget_override"):
+                        _apply_vram_budget_override(job, message["vram_budget_override"])
                     os.chdir(config.parent)
                     for key in ("first_frame", "last_frame"):
                         if job.get(key):

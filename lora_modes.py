@@ -13,7 +13,37 @@ _PROBE = "blocks.0.attn.qkv_proj"
 _PROJECTIONS = ("attn.qkv_proj", "attn.out_proj", "mlp.fc1", "mlp.fc2")
 
 
+_AMAF_DTYPE = {"i8": "I8", "bf16": "BF16", "f16": "F16", "f32_bf16": "F32", "f32_f16": "F32"}
+
+
+def _effective_header(header):
+    """Expand AmaFloat metadata entries into virtual weight entries for format probing."""
+    meta = header.get("__metadata__")
+    raw = meta.get("amafloat") if isinstance(meta, dict) else None
+    if not isinstance(raw, str):
+        return header
+    try:
+        entries = json.loads(raw)
+    except ValueError:
+        return header
+    if not isinstance(entries, dict):
+        return header
+    expanded = dict(header)
+    for name, md in entries.items():
+        if not isinstance(md, dict):
+            continue
+        dtype = _AMAF_DTYPE.get(md.get("src", "bf16"))
+        shape = md.get("shape")
+        if not dtype or not isinstance(shape, list):
+            continue
+        for target in [name, *(md.get("tied") or ())]:
+            key = f"{target}.weight" if target else "weight"
+            expanded.setdefault(key, {"dtype": dtype, "shape": shape})
+    return expanded
+
+
 def _dit_format(header):
+    header = _effective_header(header)
     # Match Tela's H3 probe. A prequantized model can still have BF16 refiner weights.
     for root in _ROOTS:
         probe = root + _PROBE

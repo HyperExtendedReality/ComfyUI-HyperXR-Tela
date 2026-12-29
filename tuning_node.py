@@ -4,7 +4,7 @@ from comfy_api.latest import io
 from .runtime_tuning import (
     ATTENTION_PRECISIONS, CUDA_GRAPH_MODES, DECODER_PRECISIONS, H3_BLOCK_COUNT, QKV_CHUNK_DEFAULT_ROWS,
     QKV_CHUNK_MAX_ROWS, QKV_CHUNK_STEP, REF_CACHE_MODES, REF_TOKEN_DEFAULTS, REUSE_MAX_ANCHOR, REUSE_SCHEDULES,
-    SPARK_DEFAULTS, SPARK_MAX_MIN_ROWS, TEXT_QUANTS, tuning_values,
+    SPARK_ADAPTIVE_DEFAULTS, SPARK_DEFAULTS, SPARK_MAX_MIN_ROWS, SPARK_ROUTE_MODES, TEXT_QUANTS, tuning_values,
 )
 from .sampler_v2 import settings_schema
 
@@ -46,6 +46,26 @@ class TelaTuningSettings(io.ComfyNode):
                                  default=SPARK_DEFAULTS["min_rows"],
                                  tooltip="Layouts with fewer rows run dense (Tela default 12288; 0 removes the "
                                          "threshold, but very small clips still run dense)."),
+                ]),
+                io.DynamicCombo.Option("Adaptive", [
+                    io.Combo.Input("route", display_name="Route Mode", options=list(SPARK_ROUTE_MODES),
+                                   default=SPARK_ADAPTIVE_DEFAULTS["route"],
+                                   tooltip="adaptive (Spark2 reblock + Top-p/Sol), sol (zero-reblock local band + Top-p/Sol), or topk."),
+                    io.Float.Input("top_p", display_name="Top-P Mass", min=0.05, max=0.99, step=0.01,
+                                   default=SPARK_ADAPTIVE_DEFAULTS["top_p"],
+                                   tooltip="Cumulative attention probability mass kept exact per query (Sparge2/SVG2)."),
+                    io.Float.Input("tau", display_name="Sol Tau", min=0.1, max=10.0, step=0.1,
+                                   default=SPARK_ADAPTIVE_DEFAULTS["tau"],
+                                   tooltip="Sol-Attn z-score sensitivity (z = 1/tau above mean score); higher keeps more tiles exact."),
+                    io.Float.Input("topk", display_name="Top-K", min=0.01, max=0.99, step=0.01,
+                                   default=SPARK_DEFAULTS["topk"],
+                                   tooltip="Baseline density used to derive adaptive [min_k, max_k] bounds."),
+                    io.Float.Input("warmup", display_name="Warmup", min=0.0, max=1.0, step=0.01,
+                                   default=SPARK_DEFAULTS["warmup"],
+                                   tooltip="Fraction of dense warmup steps before sparse attention starts."),
+                    io.Int.Input("min_rows", display_name="Min Rows", min=0, max=SPARK_MAX_MIN_ROWS,
+                                 default=SPARK_DEFAULTS["min_rows"],
+                                 tooltip="Layouts with fewer rows run dense."),
                 ]),
             ], tooltip="Tela's --spark-topk, --spark-warmup and --spark-min-rows for Attention spark. Custom sends all "
                        "three values; Tela then also applies the warmup to the second pass of M+N and RefVSR. Set "

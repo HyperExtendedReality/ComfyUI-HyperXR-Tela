@@ -11,6 +11,7 @@ from comfy import model_management
 from comfy_api.latest import io
 from PIL import Image
 
+from . import native_accel
 from .cli_media import shown_turn, upright_clip
 
 CanvasInput = io.Custom("MIE_TELA_H3_CANVAS")
@@ -95,13 +96,20 @@ def file_frames(path):
         for frame in container.decode(video=0):
             model_management.throw_exception_if_processing_interrupted()
             turn = turn or shown_turn(frame)  # H.264 can carry the tag in the first frame only. It counts for the clip.
-            yield torch.from_numpy(shown_pixels(frame, turn)).float().div_(255)
+            arr = shown_pixels(frame, turn)
+            t = native_accel.u8_to_f32_norm(arr)
+            yield t if t is not None else torch.from_numpy(arr).float().div_(255)
 
 
 def rgb8(frame):
     if frame.ndim == 2:
         frame = frame.unsqueeze(-1).expand(-1, -1, 3)
-    return frame[..., :3].detach().cpu().clamp(0, 1).mul(255).round().byte().contiguous().numpy()
+    rgb = frame[..., :3].detach()
+    if rgb.device.type == "cpu" and rgb.dtype == torch.float32 and rgb.is_contiguous():
+        out = native_accel.f32_to_u8_round(rgb)
+        if out is not None:
+            return out
+    return rgb.cpu().clamp(0, 1).mul(255).round().byte().contiguous().numpy()
 
 
 def write_frames(path, frames, count):

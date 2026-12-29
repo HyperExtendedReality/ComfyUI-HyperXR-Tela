@@ -600,12 +600,16 @@ V2 的选项始终可见。所选功能需要更新的运行时，执行采样�
 RefMod 保存参考素材的潜空间数据。正向提示词仍负责指定角色、场景、动作和对白。图片与音色合包时，可用 `<Picture 1>` 描述角色外形，用 `<Audio 1>` 指定声音。
 
 - [制作 RefMod](example_workflows/Tela%20Create%20RefMod.json) 可独立运行。换成自己的图片、视频或声音，断开不用的输入。图片按接口和批次顺序打包。视频只取画面，帧批次按 24 fps 处理。要保留视频里的音色，请另接音频。图片和视频需要 Video VAE，音频需要 Audio VAE。只制作参考无需主模型、文本编码器或提示词。
-  - 设置文件名，运行后保存到 `ComfyUI/models/refmods/`。同名文件会自动加 `_001` 等后缀，`filename` 输出实际文件名。`retention` 随文件保存，默认 1。高级选项可调整参考像素、视频帧数和音频时长（默认最多 30 秒）。
+  - 设置文件名，运行后保存到 `ComfyUI/models/refmods/`。同名文件会自动加 `_001` 等后缀，`filename` 输出实际文件名。`retention` 随文件保存，默认 1。接入视频或音频后，会显示对应的帧数和时长上限（音频默认最多 30 秒）。
+  - 透明区域按黑色编码，适用于 RGBA 图片以及直接连接 **Load Image** 的透明文件。如中间隔有其他节点，请用 **Join Image with Alpha** 传递透明通道。新建节点默认使用 **Preset · auto**。它会去掉重复图片，将 8,192 个视觉 token 分给其余视角，每张图按最终尺寸只编码一次。只有各图降到最小尺寸仍超出预算时才会跳过相近视角，并在结果中注明数量。Auto 还会固定 retention 为 1、不加强度曲线、各视角单独保存，无需手动调节。如已安装标准 H3 VAE 文件，新节点会自动填好 Video VAE 和 Audio VAE。
+    - **人脸**会从原图像素裁出，以最大 512 × 512 的特写保存，并搭配一张较小的全图。人脸占用 token 过少时，H3 VAE 会丢失面部细节，因此相同 token 数下能保留更多相貌特征。已占满画面的肖像仍只存一张。特写排在所有全图之后，`<Picture 1>` 仍指保留下来的第一张图，结果中会列出特写编号。同时加载的第二个 RefMod 图片编号会顺延。此功能需要 `models/ultralytics` 中有人脸检测模型，`style`、`background`、`clothing` 和 `pose_motion` 类型不使用特写。
+   需要精确控制时选 `manual`，用 **Show** 切换设置分组。未保存 preset 的旧工作流和 API 请求保持原有手动设置。
   - 同一工作流中可将 **Tela Create RefMod** 的 `options` 直连 Ref2VA。要分别控制外形和声样的权重，分两次保存，再在 **Tela RefMod Options** 中分别选取。不要同时加载包含它们的合包。
 - [Ref2VA 复用 RefMod V2](example_workflows/Tela%20Ref2VA%20RefMod%20V2.json) 可以直接复用已保存的图片、视频或音频参考，无需锁定首尾帧。刷新模型列表后在 **Tela RefMod Options** 里选文件。示例未附带权重，请选择自己的参考并修改电车提示词。
   - 选择文件会自动新增一行，选 `none` 删除该行。`strength` 为 0–1，0 跳过该行。`copies` 为 1–10，增加副本也会增加参考 token 数。
   - 节点底部显示每个文件内的图片、音频和视频数量。多文件时按行列出并合计，只统计本节点选中的文件内容，不按强度或副本数调整，也不包含上游输入。文件由接线决定时显示 `Linked input`，无法读取时显示 `Unavailable`。有未知项时不显示合计数值。统计无需运行采样器，不改变工作流参数。
   - 可选接入 [MiniMaxH3Mod](https://github.com/Luisacaotica/ComfyUI-MiniMaxH3Mod) 的 **Load H3 RefMods** 或 **Load H3 RefMod Axis**，将 `mods` 连到 `refmods`。每个节点先追加加载器选中的成员，再追加本地文件。同一参考接两次会叠加。直接选文件无需安装第三方插件。
+  - **Tuning · auto** 按保存时的设置加载文件，参考总量不超过视频本身的 token 数（下限 16,384）。超出预算时先减少副本，再缩小每份参考，不会丢掉已选文件。`custom` 显示强度、预算和曲线设置。
   - 将 `options` 接到 **Tela Ref2VA Sampler V2** 或 Ref2VA 模式的 **Tela Segment Sampler**。一采和原生放大由 Tela 直接读取文件。独立二采（`input latent`）和续接回放由插件把 RefMod 追加在普通参考之后，打包进 H3 请求。音频 RefMod 只提供参考，不会替换原音轨。FL2VA 不支持 RefMod。旧版 **Persona Pack** 仍只在带锁帧的一采生效。
 - [Ref2VA RefMod 独立二采 V2](example_workflows/Tela%20Ref2VA%20RefMod%20Two%20Stage%20V2.json) 将**同一个 RefMod Options 输出接到两个采样器**。一采用 Pika 6，LMS 将 AV latent 的宽高各放大两倍，二采用 Ref2VA、Euler 3 步、降噪 0.2 精修画面。合成视频时保留一采原音轨。想单独调二采强度，从 Preview Settings 另接一个 RefMod Options 到二采。串联两个 RefMod 节点会叠加参考。
 
@@ -972,6 +976,8 @@ Tela v0.5.19 已在 Windows V9 通过 FL2VA、Ref2VA、两阶段采样和一采�
 | **Tela Ref2VA Sampler 🐑** | 全能参考。接入有序参考图、参考视频和参考音频。 |
 | **Tela Create RefMod 🐑** | 把图片、视频画面和声音编码到 `models/refmods/`，也可通过 `options` 直接接入 Ref2VA。 |
 | **Tela RefMod Options 🐑** | 查看每个文件的素材数量，分别调节强度和副本数。 |
+| **Tela Face Refine Settings 🐑** | 采样后精修检测到的每张脸。`auto` 自动选择已安装的检测模型和遮罩。未开启 **Use Pipeline RefMods** 时，精修前先释放主流程的 RefMod。 |
+| **Tela Body Refine Settings 🐑** | 在人物轮廓内精修检测到的每个人，先于 Face Refine 执行。需要 `models/ultralytics/` 中的 YOLO `-seg` 人物模型和 `ultralytics` 包。 |
 | **Tela Segment Sampler 🐑** | 逐段采样，返回视频 latent、音频、AV latent 和渲染调用次数。保留重叠区，方便统一裁切和解码。 |
 | **Tela Continuation Settings 🐑** | 从共用画布计算画面和音频裁切值，同时控制各段的续接模式、历史帧数和画面漂移校正。 |
 | **Tela Extend Settings 🐑** | 从 VIDEO、IMAGE 批次或 LATENT 取锚点，经 `options` 传给 V2 采样器。串接的每个节点各加一个锚点。 |

@@ -159,15 +159,7 @@ def split_latents(samples):
     return video, audio
 
 
-def temporal_noise_mask(samples, video):
-    """Return one denoise weight per video time step; replay keeps supplied audio fixed."""
-    mask = samples.get("noise_mask")
-    if mask is None:
-        return None
-    if getattr(mask, "is_nested", False):
-        mask, audio_mask = mask.tensors
-        if torch.count_nonzero(audio_mask):
-            raise ValueError("Tela input-latent replay preserves supplied audio. Its audio noise mask must be zero.")
+def _validate_temporal_video_mask(mask, video):
     if not isinstance(mask, torch.Tensor):
         raise ValueError("Expected a tensor for the H3 temporal noise mask.")
     time, height, width = video.shape[2:]
@@ -185,19 +177,84 @@ def temporal_noise_mask(samples, video):
     return weights
 
 
+def _validate_audio_noise_mask(mask, audio):
+    if not isinstance(mask, torch.Tensor):
+        raise ValueError("Expected a tensor for the H3 audio noise mask.")
+    if not torch.count_nonzero(mask):
+        return None
+    if audio is None or audio.ndim != 4 or audio.shape[-1] <= 0:
+        raise ValueError("Audio noise mask requires an H3 audio latent with at least one 40 Hz step.")
+    audio_t = audio.shape[-1]
+    if mask.shape == (audio_t,):
+        mask = mask.reshape(1, 1, 1, audio_t)
+    if (mask.ndim != 4 or mask.shape[0] != 1 or mask.shape[1] not in (1, 32)
+            or mask.shape[2] not in (1, 2) or mask.shape[3] != audio_t):
+        raise ValueError(
+            f"Use an audio noise mask shaped [1, 1, 1, {audio_t}] or [1, 1, 2, {audio_t}] "
+            "with one value per H3 40 Hz audio step."
+        )
+    weights = mask[:, :1, :1, :]
+    if mask.shape != weights.shape and not torch.equal(mask, weights.expand_as(mask)):
+        raise ValueError("Tela audio refinement needs a uniform mask across channels and stereo lanes at each 40 Hz step.")
+    weights = weights.detach().to(device="cpu", dtype=torch.float32).contiguous()
+    if not torch.isfinite(weights).all() or weights.min() < 0 or weights.max() > 1:
+        raise ValueError("Audio noise mask weights must be finite values between 0 and 1.")
+    return weights
+
+
+def audio_noise_mask(samples, audio):
+    """Return per-40Hz-step audio denoise weights [1, 1, 1, T_a] when a nested noise_mask opens audio, else None."""
+    mask = samples.get("noise_mask")
+    if mask is None or not getattr(mask, "is_nested", False):
+        return None
+    tensors = mask.tensors
+    if len(tensors) < 2:
+        return None
+    return _validate_audio_noise_mask(tensors[1], audio)
+
+
+def extract_noise_masks(samples, video, audio):
+    """Return (video_mask, audio_mask) from plain or 2-stream NestedTensor noise_mask (e.g. H3AudioRefineMask)."""
+    mask = samples.get("noise_mask")
+    if mask is None:
+        return None, None
+    if getattr(mask, "is_nested", False):
+        tensors = mask.tensors
+        if len(tensors) < 2:
+            raise ValueError("Expected a 2-stream (video, audio) nested noise_mask.")
+        return _validate_temporal_video_mask(tensors[0], video), _validate_audio_noise_mask(tensors[1], audio)
+    return _validate_temporal_video_mask(mask, video), None
+
+
+def temporal_noise_mask(samples, video):
+    """Return one denoise weight per video time step; replay keeps supplied audio fixed."""
+    mask = samples.get("noise_mask")
+    if mask is None:
+        return None
+    if getattr(mask, "is_nested", False):
+        mask, audio_mask = mask.tensors
+        if torch.count_nonzero(audio_mask):
+            raise ValueError("Tela input-latent replay preserves supplied audio. Its audio noise mask must be zero.")
+    return _validate_temporal_video_mask(mask, video)
+
+
 def condition_rows(latents, pack, width, strength, seed):
     rng = torch.Generator("cpu").manual_seed(seed)
     rows = []
     for item in latents:
         row = pack(item.detach().to(device="cpu", dtype=torch.float32))
         if strength < 1.0:
-            row = make_start(row, 1.0 - strength, seed, generator=rng)[0]
+            noise = torch.randn(row.shape, generator=rng, dtype=torch.float32)
+            row = torch.lerp(row, noise, 1.0 - strength)
+            del noise
         rows.append(row)
-    return torch.cat(rows) if rows else torch.empty((0, width))
+    if not rows:
+        return torch.empty((0, width))
+    return rows[0] if len(rows) == 1 else torch.cat(rows)
 
 
 def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_shift=VIDEO_SHIFT, *, audio_shift=AUDIO_SHIFT,
-                  video_mask=None, audio_history_steps=0, prefix_noise_aug=0.):
+                  video_mask=None, audio_history_steps=0, audio_mask=None, prefix_noise_aug=0.):
     (AUDIO_COND_TIMESTEP, VISUAL_COND_TIMESTEP, PackedLayout, pack_audio, patchify_video) = require_h3(
         "comfy.ldm.minimax.model", "AUDIO_COND_TIMESTEP", "VISUAL_COND_TIMESTEP",
         "PackedLayout", "pack_audio", "patchify_video")
@@ -253,14 +310,33 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
     audio_aug = float(metadata.get("minimax_audio_cond_noise_aug", AUDIO_COND_TIMESTEP))
     start, noise = make_start(clean, sigmas[0], seed)
     audio_start, audio_noise = make_start(audio_clean, sigmas[0], (seed + 1) % (1 << 64))
-    audio_mask = torch.zeros_like(audio_clean) if audio_clean.numel() else torch.empty(0)
-    if audio_history_steps:
-        if not 0 < audio_history_steps < audio_clean.shape[-1]:
-            raise ValueError("Audio history must leave at least one new audio step.")
-        audio_mask[..., audio_history_steps:] = 1
+    if audio_mask is not None and audio_history_steps:
+        raise ValueError("Cannot combine audio_history_steps with an explicit audio_mask.")
+    if audio_mask is not None:
+        if not audio_clean.numel():
+            raise ValueError("Explicit audio_mask requires a non-empty H3 audio latent.")
+        am = audio_mask.detach().to(device="cpu", dtype=torch.float32)
+        if am.ndim == 4 and am.shape[0] == 1:
+            am = am[0]
+        if am.ndim != 3 or am.shape[0] not in (1, 32) or am.shape[1] not in (1, 2) or am.shape[2] != audio_clean.shape[-1]:
+            raise ValueError(f"audio_mask shape {tuple(audio_mask.shape)} does not match audio latent {tuple(audio_clean.shape)}.")
+        if not torch.isfinite(am).all() or am.min() < 0 or am.max() > 1:
+            raise ValueError("audio_mask weights must be finite values between 0 and 1.")
+        resolved_audio_mask = am.expand_as(audio_clean).contiguous()
+    else:
+        resolved_audio_mask = torch.zeros_like(audio_clean) if audio_clean.numel() else torch.empty(0)
+        if audio_history_steps:
+            if not 0 < audio_history_steps < audio_clean.shape[-1]:
+                raise ValueError("Audio history must leave at least one new audio step.")
+            resolved_audio_mask[..., audio_history_steps:] = 1
     step_count = len(sigmas) - 2 if sampler in STEP_NOISE_SAMPLERS else 0
     rng = torch.Generator("cpu").manual_seed((seed + 2) % (1 << 64))
 
+    mask_video = (
+        torch.empty(0)
+        if video_mask is None or (audio_history_steps == 0 and audio_mask is None and bool(torch.all(video_mask == 1.0)))
+        else video_mask[0].expand_as(clean)
+    )
     request = dict(
         segments=torch.tensor(segments, dtype=torch.int32), positions=layout.position_ids,
         tags=tags, text=text[0].detach().to(device="cpu", dtype=torch.bfloat16),
@@ -268,11 +344,11 @@ def build_request(video, audio, positive, sigmas, seed, sampler="euler", video_s
         cond_audio=condition_rows(audio_latents, pack_audio, 32, audio_aug, (seed + 4) % (1 << 64)),
         visual_aug=torch.tensor(visual_aug), audio_aug=torch.tensor(audio_aug),
         video=start, clean_video=clean, noise_video=noise,
-        mask_video=torch.empty(0) if video_mask is None else video_mask[0].expand_as(clean),
+        mask_video=mask_video,
         video_t=torch.tensor(t, dtype=torch.int32), video_h=torch.tensor(h, dtype=torch.int32),
         video_w=torch.tensor(w, dtype=torch.int32),
         audio=audio_start, clean_audio=audio_clean, noise_audio=audio_noise,
-        mask_audio=audio_mask,
+        mask_audio=resolved_audio_mask,
         audio_t=torch.tensor(audio_clean.shape[-1], dtype=torch.int32), audio_scale=torch.tensor(audio_scale),
         step_noise_video=torch.randn((step_count, *clean.shape), generator=rng),
         step_noise_audio=torch.randn((step_count, *audio_clean.shape), generator=rng),

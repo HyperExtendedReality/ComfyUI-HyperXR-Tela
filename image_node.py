@@ -20,6 +20,7 @@ from comfy import model_management
 from comfy_api.latest import io
 import folder_paths
 
+from .amafloat_checkpoint import list_amaf_checkpoints, materialize_checkpoint, resolve_checkpoint
 from .backend import (
     MAX_REFERENCE_IMAGES,
     allocate_comfy_task_directory, find_executable, find_h3_library, make_comfy_progress_callback,
@@ -41,7 +42,10 @@ def image_checkpoint_names() -> list[str]:
     Tela loads whatever `--checkpoint` points at, so every diffusion_models entry is
     offered; the ones whose name mentions image are listed first for convenience.
     """
-    names = folder_paths.get_filename_list("diffusion_models") or []
+    names = list(folder_paths.get_filename_list("diffusion_models") or [])
+    for extra in list_amaf_checkpoints():
+        if extra not in names:
+            names.append(extra)
     if not names:
         return [MISSING_IMAGE_CHECKPOINT]
     preferred = [name for name in names if "image" in Path(name).name.lower()]
@@ -259,15 +263,15 @@ class TelaImage(TelaRuntimeNode):
         if not prompt.strip():
             raise ValueError("Enter an image prompt.")
         executable = find_executable()
-        checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
-        encoder_path = Path(folder_paths.get_full_path_or_raise("text_encoders", text_encoder)).resolve()
+        checkpoint_path = resolve_checkpoint(checkpoint)
+        encoder_path = materialize_checkpoint(Path(folder_paths.get_full_path_or_raise("text_encoders", text_encoder)).resolve())
         key_path = (None if plato_key in (None, "none") else
                     Path(folder_paths.get_full_path_or_raise("plato_keys", plato_key)).resolve())
-        vae_path = Path(folder_paths.get_full_path_or_raise("vae", image_vae)).resolve()
+        vae_path = materialize_checkpoint(Path(folder_paths.get_full_path_or_raise("vae", image_vae)).resolve())
         references = ordered_reference_pictures(reference_images)
         video_path = None
         if (references or canvas is not None) and video_vae not in (None, "", "auto"):
-            video_path = Path(folder_paths.get_full_path_or_raise("vae", video_vae)).resolve()
+            video_path = materialize_checkpoint(Path(folder_paths.get_full_path_or_raise("vae", video_vae)).resolve())
 
         task = allocate_comfy_task_directory("mie-tela-image-")
         output = task / "tela.png"

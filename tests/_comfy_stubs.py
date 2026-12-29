@@ -41,6 +41,10 @@ def install_comfy_stubs():
     folder_paths.get_temp_directory = lambda: sandbox.name
     folder_paths.get_output_directory = lambda: sandbox.name
     folder_paths.get_folder_paths = lambda category: []
+    folder_paths.get_input_directory = lambda: sandbox.name
+    folder_paths.filter_files_content_types = lambda files, types: list(files)
+    folder_paths.exists_annotated_filepath = lambda name: Path(name).is_file() or (Path(sandbox.name) / name).is_file()
+    folder_paths.get_annotated_filepath = lambda name: str(Path(name) if Path(name).is_file() else (Path(sandbox.name) / name))
     sys.modules.setdefault("folder_paths", folder_paths)
 
     comfy = types.ModuleType("comfy")
@@ -149,6 +153,9 @@ def install_comfy_stubs():
         Combo=port("COMBO"),
         DynamicCombo=_DynamicCombo,
         NumberDisplay=types.SimpleNamespace(slider="slider"),
+        ControlAfterGenerate=types.SimpleNamespace(
+            fixed="fixed", increment="increment", decrement="decrement", randomize="randomize"
+        ),
         Float=port("FLOAT"),
         Int=port("INT"),
         String=port("STRING"),
@@ -165,6 +172,7 @@ def install_comfy_stubs():
         Conditioning=port("CONDITIONING"),
         MultiType=_Port,
         Autogrow=_Autogrow,
+        UploadType=types.SimpleNamespace(image="image_upload"),
         Hidden=types.SimpleNamespace(prompt="prompt", unique_id="unique_id", extra_pnginfo="extra_pnginfo"),
     )
     ui_mod = types.SimpleNamespace(PreviewText=lambda text: {"text": (text,)})

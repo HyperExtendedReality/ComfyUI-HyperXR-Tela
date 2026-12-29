@@ -4,10 +4,12 @@ const BATCH_REFERENCES = new Set(["MieTelaIdeogramImage", "MieTelaViggleRemake",
     "MieTelaIdeogramImageV2", "MieTelaViggleRemakeV2", "MieTelaCreateRefMod"]);
 const REF2VA_NODES = new Set(["MieTelaRef2VASampler", "MieTelaRef2VAReferences", "MieTelaRef2VAReferencesV2"]);
 const REFERENCE_NODES = new Set([...REF2VA_NODES, "MieTelaImage",
-    "MieTelaImageV2", ...BATCH_REFERENCES]);
+    "MieTelaImageV2", "MieTelaTagImage", ...BATCH_REFERENCES]);
 const VIDEO_SOCKET = /^additional_reference_videos[.]video_(\d+)$/;
 const PICTURE_SOCKET = /^reference_images[.]ref_image_(\d+)$/;
 const AUDIO_SOCKET = /^additional_reference_audio[.]audio_(\d+)$/;
+const TAGGED_SOCKET = /^tagged_images[.]tagged_(\d+)$/;
+const TAG_IMAGE_SOCKET = /^images[.]image_(\d+)$/;
 // Per-picture and per-video controls of Tela Ref2VA References V2, one slot per socket. first is the slot of the group's
 // first socket: Reference Video, outside the group, is video slot 0.
 const PICTURE_SLOTS = { group: "reference_images", first: 0, widget: /^(size_mode|megapixels|prompt_only)_(\d+)$/,
@@ -15,7 +17,8 @@ const PICTURE_SLOTS = { group: "reference_images", first: 0, widget: /^(size_mod
 const VIDEO_SLOTS = { group: "additional_reference_videos", first: 1, widget: /^(video_megapixels|video_prompt_only)_(\d+)$/,
     defaults: { video_megapixels: 0, video_prompt_only: false } };
 
-const SOCKET_GROUPS = ["reference_images", "additional_reference_audio", "additional_reference_videos"];
+const SOCKET_GROUPS = ["reference_images", "additional_reference_audio", "additional_reference_videos",
+    "tagged_images", "images"];
 
 // When a picture or video is disconnected, ComfyUI moves the later ones up a socket. Their links keep their ids, so the
 // settings follow. A wire dragged to another socket gets a new link id: it is the vanished link with the same source.
@@ -83,6 +86,8 @@ function presentReferences(node) {
     const pictureSlots = [];
     const audioSlots = [];
     const videoSlots = [];
+    const taggedSlots = [];
+    const tagImageSlots = [];
     for (const input of node.inputs ?? []) {
         if (SOCKET_GROUPS.includes(input.name) && input.type === "COMFY_AUTOGROW_V3") {
             input.hidden = true;
@@ -101,6 +106,16 @@ function presentReferences(node) {
         const video = VIDEO_SOCKET.exec(input.name);
         if (video || input.name === "reference_video") {
             videoSlots.push({ input, index: video ? Number(video[1]) + 1 : 0 });
+            continue;
+        }
+        const tagged = TAGGED_SOCKET.exec(input.name);
+        if (tagged) {
+            taggedSlots.push({ input, index: Number(tagged[1]) });
+            continue;
+        }
+        const tagImage = TAG_IMAGE_SOCKET.exec(input.name);
+        if (tagImage) {
+            tagImageSlots.push({ input, index: Number(tagImage[1]) });
         }
     }
     pictureSlots.sort((a, b) => a.index - b.index);
@@ -138,6 +153,16 @@ function presentReferences(node) {
     if (area && area.hidden !== !hasVideo) {
         area.hidden = !hasVideo;
         node.setSize([node.size[0], Math.max(node.size[1], node.computeSize()[1])]);
+    }
+    taggedSlots.sort((a, b) => a.index - b.index);
+    let nextTagged = 1;
+    for (const { input } of taggedSlots) {
+        input.label = input.link == null ? "Add Tagged Images" : "Tagged Images " + nextTagged++;
+    }
+    tagImageSlots.sort((a, b) => a.index - b.index);
+    let nextTagImage = 1;
+    for (const { input } of tagImageSlots) {
+        input.label = input.link == null ? "Add Image" : "Image " + nextTagImage++;
     }
     node.setDirtyCanvas?.(true, true);
 }

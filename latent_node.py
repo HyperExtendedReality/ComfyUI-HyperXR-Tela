@@ -13,12 +13,13 @@ from comfy import model_management
 from comfy_api.latest import InputImpl, io
 
 from .backend import (
-    H3_FPS, LoRA, PreviewMedia, allocate_comfy_task_directory, executable_features, require_stage2_warmup,
-    find_executable, find_h3_library,
+    H3_FPS, LoRA, PreviewMedia, allocate_comfy_task_directory, executable_features, fit_vram_budget_for_preflight,
+    require_stage2_warmup, find_executable, find_h3_library,
     make_comfy_progress_callback, manual_runtime_identity, prepare_vram_for_subprocess, reference_frame_indices,
     run_output_process, runtime_root, tela_subprocess_env,
     spectral_wire_options, temporary_inputs, validate_guide_frames, validate_reference_inputs,
 )
+from . import native_accel
 from .install import runtime_features
 from .latent_worker import (
     NATIVE_TAEH3, NATIVE_TAEH3_AUTO, PIKA_KNOTS, PREVIEW_DEFAULTS, TAEH3_NAME, UPGRADE_TELA_HINT, uses_refine_modifiers,
@@ -26,7 +27,8 @@ from .latent_worker import (
 from .lora_modes import lora_arguments
 from .nodes import (
     AUDIO_VAE, ENCODER, MISSING_CHECKPOINT, VIDEO_VAE, TelaLoRAStack, TelaRuntimeNode, checkpoint_names,
-    find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, resolve_weight, save_reference,
+    find_weight, ordered_reference_pictures, ref2va_inputs, reference_audio_samples, resolve_checkpoint, resolve_weight,
+    save_reference,
 )
 from .refine_request import AUDIO_SHIFT, h3_audio_steps
 from .residency import AUTOMATIC, try_resident_task
@@ -154,8 +156,12 @@ def save_guide(video, path, frames, *, sound=True):
     picks = h3_frame_picks(components, frames)
     rgb = np.empty((len(picks), *components.images.shape[1:3], 3), np.uint8)
     for start in range(0, len(picks), 16):  # Convert in small blocks. Whole float copies take several GB.
-        block = components.images[picks[start:start + 16]][..., :3].detach().cpu().clamp(0, 1)
-        rgb[start:start + len(block)] = (block * 255).byte().numpy()
+        block = components.images[picks[start:start + 16]][..., :3].detach()
+        dst = rgb[start:start + len(block)]
+        if (block.device.type == "cpu" and block.dtype == torch.float32 and block.is_contiguous()
+                and native_accel.f32_to_u8_trunc(block, out=dst) is not None):
+            continue
+        dst[:] = (block.cpu().clamp(0, 1) * 255).byte().numpy()
     np.save(path, rgb, allow_pickle=False)
     return components.audio
 
@@ -323,7 +329,7 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
         # Tela uses these paths both in its filesystem API and as FFmpeg arguments.
         first_frame = save_reference(first, work / "first.png")
         last_frame = save_reference(last, work / "last.png")
-        checkpoint_path = Path(folder_paths.get_full_path_or_raise("diffusion_models", checkpoint)).resolve()
+        checkpoint_path = resolve_checkpoint(checkpoint)
         config.write_text(json.dumps({
             "library": str(library),
             "tokenizer": str(tokenizer),
@@ -349,8 +355,10 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             "return_audio_steps": h3_audio_steps(frames) if return_audio_latent and audio_mode == "generate" else 0,
             "strict_runtime_options": strict_runtime_options,
             "pins": list(pins),
-            "refmods": [str(item) if isinstance(item, (str, Path)) else item.argument(work, i)
-                        for i, item in enumerate(refmods)],
+            "refmods": [arg for arg in (
+                str(item) if isinstance(item, (str, Path)) else item.argument(work, i)
+                for i, item in enumerate(refmods)
+            ) if arg],
             "spark": spark,
             "progress_file": str(progress_file),
             **media,
@@ -365,6 +373,11 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
             if not try_resident_task(executable, library, config, output, model_management, description,
                                      residency_policy=residency_policy, **handoff, **progress):
                 prepare_vram_for_subprocess(model_management, **handoff)
+                clamped = fit_vram_budget_for_preflight(vram_budget, model_management)
+                if clamped:
+                    payload = json.loads(config.read_text(encoding="utf-8"))
+                    payload["vram_budget"] = clamped
+                    config.write_text(json.dumps(payload), encoding="utf-8")
                 run_output_process(
                     [sys.executable, str(worker), str(config), str(output)], output,
                     model_management.throw_exception_if_processing_interrupted, description,
@@ -380,8 +393,13 @@ def generate_latent(checkpoint, prompt, geometry, seed, vram_budget, sampler, kn
                 }
                 if canvas is not None:
                     preview_frames = read_canvas_rgb(output.with_suffix(".rgb"), canvas, data["size"].tolist())
+                elif preview:
+                    raw_frames = data["frames"]
+                    preview_frames = native_accel.u8_to_f32_norm(raw_frames)
+                    if preview_frames is None:
+                        preview_frames = torch.from_numpy(raw_frames).float().div_(255)
                 else:
-                    preview_frames = torch.from_numpy(data["frames"]).float().div_(255) if preview else None
+                    preview_frames = None
             return latent, audio, preview_frames
         finally:
             if preview_media is not None:
@@ -402,5 +420,6 @@ def read_canvas_rgb(path, canvas, size):
         for frame in images:
             model_management.throw_exception_if_processing_interrupted()
             raw = np.fromfile(stream, dtype=np.uint8, count=frame_bytes)
-            frame.copy_(torch.from_numpy(raw.reshape(height, width, 3))).div_(255)
+            if native_accel.u8_to_f32_norm(raw.reshape(height, width, 3), out=frame) is None:
+                frame.copy_(torch.from_numpy(raw.reshape(height, width, 3))).div_(255)
     return images

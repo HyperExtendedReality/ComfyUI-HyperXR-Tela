@@ -191,6 +191,42 @@ class ResidentWorkerTest(unittest.TestCase):
         self.assertIn("still short", logs.output[-1])
         self.assertFalse(worker.busy)
 
+    def test_parked_worker_retained_when_request_exceeds_gpu_capacity(self):
+        backend = load_plugin_module("backend")
+        gpu = Mock(type="cuda", index=0)
+        worker = residency.ResidentWorker(gpu)
+        worker.process = Mock(pid=29)
+        worker._close = Mock()
+        worker._send = Mock()
+        worker._wait = Mock()
+        gib = 1 << 30
+        with patch.object(backend, "_cuda_free_total_bytes", return_value=(int(6.9 * gib), 8 * gib)):
+            worker.release_for_pressure(Mock(side_effect=[int(6.8 * gib), int(6.9 * gib)]), 8 * gib)
+        worker._send.assert_called_once_with("park")
+        worker._close.assert_not_called()
+        self.assertTrue(worker.released)
+
+    def test_preflight_budget_override_forwarded_to_worker_and_engine_key(self):
+        worker = residency.ResidentWorker(Mock(index=0))
+        worker._send = Mock()
+        worker._wait = Mock()
+        worker._copy_log = Mock()
+        def start(command, env, key):
+            worker.process = Mock()
+            worker.process.poll.return_value = None
+            worker.key = key
+        worker._start = Mock(side_effect=start)
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "render.npz"
+            output.write_bytes(b"ok")
+            key = residency.EngineKey("generation", ("checkpoint=h3", "vram-budget=8gb"),
+                                      ("checkpoint=h3", "vram-budget=8gb"))
+            worker.run([], "config", output, lambda: None, "video", key="same", env={},
+                       prepare=lambda **_: "1894mb", release=False, progress_file=None, preview_file=None,
+                       on_progress=None, on_media=None, engine_key=key)
+        self.assertEqual(worker._send.call_args.kwargs["vram_budget_override"], "1894mb")
+        self.assertIn("vram-budget=1894mb", worker.engine_key.weights)
+
     def test_park_timeout_closes_worker_and_explicit_unload_bypasses_park(self):
         worker = residency.ResidentWorker("cuda:0")
         worker.process = Mock(pid=23)

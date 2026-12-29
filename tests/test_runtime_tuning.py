@@ -50,7 +50,8 @@ class TuningSettingsNodeTest(unittest.TestCase):
                 self.assertEqual(field["default"], "default")
                 self.assertEqual(field["options"][0], "default")
                 self.assertTrue(field["optional"])
-        for name, modes in (("qkv_chunk", ["default", "auto", "off", "Custom"]), ("spark_tuning", ["default", "Custom"]),
+        for name, modes in (("qkv_chunk", ["default", "auto", "off", "Custom"]),
+                            ("spark_tuning", ["default", "Custom", "Adaptive"]),
                             ("reuse", ["default", "on", "off"]), ("ref_tokens", ["default", "full", "codec", "pcrg"])):
             with self.subTest(name=name):
                 field = by_id[name]
@@ -61,6 +62,10 @@ class TuningSettingsNodeTest(unittest.TestCase):
         self.assertEqual(children["on"], ["blocks", "anchor", "schedule"])
         spark = by_id["spark_tuning"]["options"][1]["inputs"]
         self.assertEqual([(i["id"], i["default"]) for i in spark], [("topk", 0.2), ("warmup", 0.2), ("min_rows", 12288)])
+        adaptive = by_id["spark_tuning"]["options"][2]["inputs"]
+        self.assertEqual([(i["id"], i["default"]) for i in adaptive],
+                         [("route", "adaptive"), ("top_p", 0.9), ("tau", 1.0),
+                          ("topk", 0.2), ("warmup", 0.2), ("min_rows", 12288)])
         rows = by_id["qkv_chunk"]["options"][3]["inputs"][0]
         self.assertEqual((rows["id"], rows["min"], rows["step"], rows["default"]), ("rows", 64, 64, 4096))
         codec, pcrg = by_id["ref_tokens"]["options"][2:]

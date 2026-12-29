@@ -800,8 +800,9 @@ class TelaLatentTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Live Preview.*Tela Check Runtime.*Update Tela"):
             latent_worker.generation_options(dict(job, live_preview=True), 2)
         latent_worker.generation_options(dict(job, live_preview=True), 4)
-        with self.assertRaisesRegex(ValueError, "res_multistep.*Tela Check Runtime.*Update Tela"):
-            latent_worker.generation_options(dict(job, sampler="res_multistep"), 4)
+        for sampler_name in ("res_multistep", "er_sde"):
+            with self.subTest(sampler=sampler_name), self.assertRaisesRegex(ValueError, f"{sampler_name}.*Tela Check Runtime.*Update Tela"):
+                latent_worker.generation_options(dict(job, sampler=sampler_name), 4)
 
     def test_force_single_pass_covers_the_entire_clip_at_the_same_budget(self):
         job = dict(checkpoint="h3", text_encoder="text", video_vae="video", audio_vae="audio",

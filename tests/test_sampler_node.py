@@ -349,7 +349,7 @@ class SamplerNodeTest(unittest.TestCase):
                     "preview_interval", "preview_size", "preview_frames", "preview_fps", "preview_decoder",
                 )], [1.0, 256, 1, 12, "Latent2RGB"])
                 method = next(port for port in schema.inputs if port["id"] == "sampler")
-                self.assertEqual(method["options"], ["euler", "lcm", "pika_6", "piflow"])
+                self.assertEqual(method["options"], ["euler", "lcm", "pika_6", "piflow", "res_multistep", "er_sde"])
                 self.assertEqual([port["id"] for port in schema.outputs], ["video_latent", "audio", "images", "av_latent"])
         legacy = sampler_node.TelaH3Sampler.define_schema()
         self.assertEqual(legacy.inputs[-1]["id"], "source_audio")
@@ -429,11 +429,12 @@ class SamplerNodeTest(unittest.TestCase):
 
     def test_comfy_sampler_is_resolved_by_implementation_and_preserves_errors(self):
         native_names = {name: types.SimpleNamespace(sampler_function=object(), extra_options={}, inpaint_options={})
-                        for name in ("euler", "lcm", "res_multistep")}
+                        for name in ("euler", "lcm", "res_multistep", "er_sde")}
         comfy_samplers = types.SimpleNamespace(sampler_object=native_names.__getitem__)
         with patch.object(sampler_node.comfy, "samplers", comfy_samplers, create=True):
             self.assertEqual(sampler_node.tela_sampler_name(native_names["lcm"]), "lcm")
             self.assertEqual(sampler_node.tela_sampler_name(native_names["res_multistep"]), "res_multistep")
+            self.assertEqual(sampler_node.tela_sampler_name(native_names["er_sde"]), "er_sde")
             with self.assertRaisesRegex(ValueError, "euler.*lcm"):
                 sampler_node.tela_sampler_name(types.SimpleNamespace(sampler_function=object()))
             configured = types.SimpleNamespace(**vars(native_names["euler"]))

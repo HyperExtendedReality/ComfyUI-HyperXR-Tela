@@ -232,10 +232,25 @@ class SettingsNodeTests(unittest.TestCase):
         native = [item.id for item in v2.TelaNativeUpscaleSettings.define_schema().inputs]
         self.assertEqual(native, ["upscale_model", "mode", "scale", "refine_denoise", "options",
                                   "low_res_steps", "high_res_steps", "split_sigma", "refine_steps", "refine_sampler",
-                                  "stage2_spark_warmup_mode", "stage2_spark_warmup"])
+                                  "stage2_spark_warmup_mode", "stage2_spark_warmup",
+                                  "stage2_spark_route", "stage2_spark_topk", "stage2_spark_top_p", "stage2_spark_tau"])
         refvsr = [item.id for item in ref.TelaRefVSRSettings.define_schema().inputs]
         self.assertEqual(refvsr, ["upscale_model", "scale", "denoise", "steps", "options", "refine_sampler",
-                                  "stage2_spark_warmup_mode", "stage2_spark_warmup"])
+                                  "stage2_spark_warmup_mode", "stage2_spark_warmup",
+                                  "stage2_spark_route", "stage2_spark_topk", "stage2_spark_top_p", "stage2_spark_tau"])
+
+    def test_stage2_spark_route_and_adaptive_modifiers(self):
+        native = v2.TelaNativeUpscaleSettings.execute
+        with patch.object(v2.folder_paths, "get_full_path_or_raise", return_value="up"):
+            spec = native("up", "M+N", 2, .2, stage2_spark_warmup_mode="Custom", stage2_spark_warmup=0.,
+                          stage2_spark_route="adaptive", stage2_spark_topk=0.25,
+                          stage2_spark_top_p=0.92, stage2_spark_tau=1.5).args[0]["native_upscale"]
+            arg = latent_worker.latent_upscaler_argument(spec)
+            self.assertIn(":spark-warmup=0", arg)
+            self.assertIn(":spark-route=adaptive", arg)
+            self.assertIn(":spark-topk=0.25", arg)
+            self.assertIn(":spark-top-p=0.92", arg)
+            self.assertIn(":spark-tau=1.5", arg)
 
 
 class RuntimeGateTests(unittest.TestCase):

@@ -138,6 +138,31 @@ const app = { registerExtension(ext) { extension = ext; } };
         assert.equal(area.hidden, false);
         delete node.widgets;
     }
+    // Autogrow tagged_images on MieTelaCreateRefMod and multi-image Autogrow on MieTelaTagImage.
+    {
+        class CreateNode {}
+        refs.beforeRegisterNodeDef(CreateNode, { name: "MieTelaCreateRefMod" });
+        const cnode = Object.assign(new CreateNode(), { type: "MieTelaCreateRefMod", inputs: [
+            { name: "tagged_images", type: "COMFY_AUTOGROW_V3", link: null },
+            { name: "tagged_images.tagged_0", link: 11 },
+            { name: "tagged_images.tagged_1", link: null },
+        ]});
+        cnode.onConfigure();
+        assert.equal(cnode.inputs[0].hidden, true);
+        assert.deepEqual(cnode.inputs.slice(1).map(i => i.label), ["Tagged Images 1", "Add Tagged Images"]);
+
+        class TagNode {}
+        refs.beforeRegisterNodeDef(TagNode, { name: "MieTelaTagImage" });
+        const tnode = Object.assign(new TagNode(), { type: "MieTelaTagImage", inputs: [
+            { name: "images", type: "COMFY_AUTOGROW_V3", link: null },
+            { name: "images.image_0", link: 21 },
+            { name: "images.image_1", link: 22 },
+            { name: "images.image_2", link: null },
+        ]});
+        tnode.onConfigure();
+        assert.equal(tnode.inputs[0].hidden, true);
+        assert.deepEqual(tnode.inputs.slice(1).map(i => i.label), ["Image 1", "Image 2", "Add Image"]);
+    }
     // The per-picture controls follow the picture sockets on References V2; Megapixels only for custom.
     class SlotNode {
         size = [300, 200];
@@ -1273,7 +1298,7 @@ const cat = {image: 1, audio: 1, video: 0};
 await reply(lookups.at(-2), cat);
 await reply(lookups.at(-1), {image: 0, audio: 0, video: 1});
 await reply(lookups[0], {image: 99, audio: 0, video: 0}); // late response before restore
-assert.deepEqual(summaryText().slice(-4), ["Total", 1, 1, 1]); // copies=4 does not change file contents
+assert.deepEqual(summaryText().slice(-5), ["Total", 1, 1, 1, "–"]); // copies=4 does not change file contents
 mods.edit("refmod_2", "none");
 assert.deepEqual(summaryText(), ["Picture × 1", "Audio × 1", "Video × 0"]);
 mods.edit("refmod", "dir/a & b");
@@ -1322,4 +1347,80 @@ const adapters = ref.nodes.filter(n => n.type === "MieTelaAddLoRA");
 assert.equal(adapters.length, 1);
 assert.deepEqual(adapters[0].widgets_values, Object.values(adapters[0].widgets_values_named));
 assert.equal(JSON.parse(adapters[0].widgets_values[3])[0].strength, 0.4);
+
+// Compact settings: Auto hides details, one section shows at a time, older workflows keep their mode.
+{
+    let compact;
+    runInNewContext(read("../js/compact_settings.js").replace(/^import .*;$/gm, ""), { app: { registerExtension: e => compact = e } });
+    const build = (type, widgets, inputs = []) => {
+        class Node {
+            constructor() { this.size = [300, 200]; this.inputs = inputs; this.widgets = widgets.map(w => ({ ...w })); this.onNodeCreated(); }
+            addWidget(type, name, value, callback, options) { const w = { type, name, value, callback, options }; this.widgets.push(w); return w; }
+            computeSize() { return [300, this.widgets.filter(w => !w.hidden).length * 20]; }
+            setSize(size) { this.size = size; }
+            setDirtyCanvas() {}
+            get(name) { return this.widgets.find(w => w.name === name); }
+            set(name, value) { const w = this.get(name); w.value = value; w.callback(value); }
+        }
+        compact.beforeRegisterNodeDef(Node, { name: type });
+        return new Node();
+    };
+    const mode = { name: "tuning", value: "auto", options: { values: ["auto", "custom"] } };
+    const widgets = [{ name: "strength", value: 1 }, { name: "components", value: "all" }, { name: "max_total_tokens", value: 0 },
+        { name: "budget_policy", value: "truncate" }, mode];
+    const node = build("MieTelaRefModOptions", widgets);
+    const shown = n => n.widgets.filter(w => !w.hidden).map(w => w.name).join();
+    assert.equal(shown(node), "strength,tuning");
+    node.set("tuning", "custom");
+    assert.equal(shown(node), "strength,components,tuning,settings_section");
+    node.set("settings_section", "Budget");
+    assert.equal(shown(node), "strength,max_total_tokens,tuning,settings_section");
+    node.set("max_total_tokens", 4096);
+    assert.ok(!node.get("budget_policy").hidden);
+    assert.equal(node.get("settings_section").serialize, false);
+
+    for (const [saved, expected] of [
+        [{ widgets_values: [1, "all"] }, "custom"],
+        [{ widgets_values: [1, "all", 0, "truncate", null, "none"] }, "custom"],
+        [{ widgets_values: [1, "all", 0, "truncate", "auto"] }, "auto"],
+        [{ widgets_values: [1], widgets_values_named: { strength: 1, tuning: "auto" } }, "auto"],
+    ]) {
+        const loaded = build("MieTelaRefModOptions", widgets);
+        loaded.onConfigure(saved);
+        assert.equal(loaded.get("tuning").value, expected);
+    }
+
+    const creatorWidgets = [{ name: "max_seconds", value: 30 }, { name: "mode", value: "encode" },
+        { name: "pool_size", value: 16 },
+        { name: "preset", value: "identity_hq", options: { values: ["identity_hq", "identity_compact", "style_compact", "motion_sequence", "manual"] } }];
+    const creator = build("MieTelaCreateRefMod", creatorWidgets,
+        [{ name: "reference_audio", link: null }, { name: "reference_video", link: null }]);
+    assert.equal(shown(creator), "preset");
+    creator.inputs[1].link = 4; // Connecting reference_video also reveals max_seconds for auto audio detection.
+    creator.onConnectionsChange();
+    assert.equal(shown(creator), "max_seconds,preset");
+    creator.inputs[1].link = null;
+    creator.inputs[0].link = 3;
+    creator.onConnectionsChange();
+    assert.equal(shown(creator), "max_seconds,preset");
+    creator.set("preset", "identity_compact");
+    assert.equal(shown(creator), "max_seconds,preset");
+    creator.set("preset", "manual");
+    creator.set("settings_section", "Size");
+    assert.equal(shown(creator), "max_seconds,mode,preset,settings_section");
+    creator.set("mode", "compressed");
+    assert.ok(!creator.get("pool_size").hidden);
+    creator.set("preset", "style_compact");
+    assert.ok(creator.get("mode").hidden && creator.get("pool_size").hidden);
+    // Legacy saved workflows with preset="auto" cleanly migrate to identity_hq.
+    const migrated = build("MieTelaCreateRefMod", creatorWidgets, [{ name: "reference_audio", link: null }]);
+    migrated.onConfigure({ widgets_values_named: { preset: "auto" } });
+    assert.equal(migrated.get("preset").value, "identity_hq");
+
+    // Every widget a layout names must exist in the Python schema.
+    const python = ["../create_refmod.py", "../refmod_options.py", "../sampler_v2.py"].map(read).join();
+    for (const [, name] of read("../js/compact_settings.js").matchAll(/^\s+"[A-Z][^"]*": \[([^\]]+)\]/gm))
+        for (const [, field] of name.matchAll(/"(\w+)"/g)) assert.ok(python.includes(`Input("${field}"`), field);
+}
+
 console.log("OK", graphs.length, "workflows,", links, "links,", samplers, "V1 samplers");

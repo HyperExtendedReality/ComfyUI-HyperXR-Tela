@@ -645,6 +645,85 @@ class VramHandoffTest(unittest.TestCase):
         manager.free_memory.assert_not_called()
         manager.soft_empty_cache.assert_called_once_with()
 
+    def test_handoff_flushes_comfy_dynamic_vram_cast_buffers_even_with_no_loaded_models(self):
+        prefetch = Mock(cleanup_prefetch_queues=Mock())
+        vbar = Mock(lib=object(), vbars_reset_watermark_limits=Mock())
+        order = []
+        manager = Mock()
+        manager.loaded_models.return_value = []
+        manager.reset_cast_buffers.side_effect = lambda: order.append("reset_cast_buffers")
+        manager.cleanup_ephemeral_models.side_effect = lambda: order.append("cleanup_ephemeral_models")
+        manager.free_memory.side_effect = lambda *a, **kw: order.append("free_memory")
+        with patch.dict(sys.modules, {"comfy.model_prefetch": prefetch, "comfy_aimdo.model_vbar": vbar}):
+            backend.prepare_vram_for_subprocess(manager, device="cuda:0")
+        prefetch.cleanup_prefetch_queues.assert_called_once_with()
+        manager.reset_cast_buffers.assert_called_once_with()
+        manager.cleanup_ephemeral_models.assert_called_once_with()
+        vbar.vbars_reset_watermark_limits.assert_called_once_with()
+        manager.free_memory.assert_not_called()
+
+        # When keep_comfy_models is active, cast buffers are flushed BEFORE free_memory measures free VRAM.
+        order.clear()
+        manager.loaded_models.return_value = [object()]
+        with patch.dict(sys.modules, {"comfy.model_prefetch": prefetch, "comfy_aimdo.model_vbar": vbar}):
+            backend.prepare_vram_for_subprocess(manager, device="cuda:0", vram_budget="8gb", keep_comfy_models=True)
+        self.assertLess(order.index("reset_cast_buffers"), order.index("free_memory"))
+        manager.cleanup_vbar_casts.assert_called()
+        manager.cleanup_models_gc.assert_called()
+        manager.cleanup_models.assert_called()
+
+    def test_fit_vram_budget_for_preflight_clamps_under_external_pressure_and_skips_warm_worker(self):
+        gib = 2**30
+        manager = Mock()
+        manager.get_torch_device.return_value = Mock(type="cuda", index=0)
+        with patch.object(backend, "_cuda_free_total_bytes", return_value=(int(2.1 * gib), 8 * gib)):
+            self.assertEqual(backend.fit_vram_budget_for_preflight("8gb", manager), "1894mb")
+            self.assertEqual(backend.fit_vram_budget_for_preflight("auto", manager), "1894mb")
+            self.assertIsNone(backend.fit_vram_budget_for_preflight("8gb", manager, resident_warm=True))
+        with patch.object(backend, "_cuda_free_total_bytes", return_value=(int(3.7 * gib), 8 * gib)):
+            self.assertEqual(backend.fit_vram_budget_for_preflight("auto", manager), "3532mb")
+        with patch.object(backend, "_cuda_free_total_bytes", return_value=(5 * gib, 8 * gib)):
+            self.assertIsNone(backend.fit_vram_budget_for_preflight("8gb", manager))
+        with patch.object(backend, "_cuda_free_total_bytes", return_value=(1024 * 2**20, 8 * gib)):
+            self.assertIsNone(backend.fit_vram_budget_for_preflight("8gb", manager))
+
+
+class SpillAndAdmissionErrorTest(unittest.TestCase):
+    def test_format_tela_error_explains_disk_spill_denial(self):
+        raw = "memory admission denied (kind=6 id=0 free=54870016 floor=0 owned=18215129088 shortfall=12398592)"
+        msg = backend.format_tela_error(raw, spill_dir="C:/Users/me/.cache/tela/spill")
+        self.assertIn("disk space for weight spilling", msg)
+        self.assertIn("52.3 MiB", msg)
+        self.assertIn("16.96 GiB", msg)
+        self.assertIn("11.8 MiB", msg)
+        self.assertIn("TELA_SPILL_DIR", msg)
+        self.assertIn(raw, msg)
+
+    def test_format_tela_error_leaves_other_errors_unchanged(self):
+        self.assertEqual(backend.format_tela_error("plain error"), "plain error")
+
+    def test_select_spill_dir_redirects_when_default_drive_is_low(self):
+        gib = 1024**3
+        with tempfile.TemporaryDirectory() as td:
+            c_root = pathlib.Path(td) / "c_spill"
+            e_root = pathlib.Path(td) / "e_drive"
+            e_root.mkdir()
+
+            def fake_free(p: pathlib.Path):
+                return 58 * gib if str(p).startswith(str(e_root)) else 8 * gib
+
+            with (patch.dict(os.environ, {"TELA_SPILL_DIR": ""}),
+                  patch.object(backend, "_default_tela_spill_dir", return_value=c_root),
+                  patch.object(backend, "_windows_drive_roots", return_value=[(e_root, False)]),
+                  patch.object(backend, "_same_volume", side_effect=lambda a, _b: not str(a).startswith(str(e_root))),
+                  patch.object(backend, "_disk_free_bytes", side_effect=fake_free)):
+                chosen = backend.select_spill_dir()
+                self.assertEqual(chosen, str(e_root / "mie-tela-spill"))
+
+    def test_select_spill_dir_respects_explicit_env_override(self):
+        with patch.dict(os.environ, {"TELA_SPILL_DIR": "D:/custom-spill"}):
+            self.assertIsNone(backend.select_spill_dir())
+
 
 if __name__ == "__main__":
     unittest.main()

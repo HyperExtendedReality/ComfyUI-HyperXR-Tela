@@ -360,6 +360,8 @@ class NodeTests(RotatedClipCase):
               patch.object(module, "resolve_upscaler", side_effect=lambda selection, *_: selection, create=True),
               patch.object(module, "prepare_vram_for_subprocess", create=True),
               patch.object(module, "tela_subprocess_env", return_value={}, create=True),
+              patch.object(module, "postprocess_refmod_bundle", return_value=None, create=True),
+              patch.object(module, "_stamp_bundle_metadata", return_value=None, create=True),
               patch.object(module, "publish_refmod", return_value=self.root / "motion.safetensors", create=True)):
             execute(ComfyVideo(clip))
         (result,) = seen

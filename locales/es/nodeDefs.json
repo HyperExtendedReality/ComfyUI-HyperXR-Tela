@@ -1,51 +1,270 @@
 {
-  "MieTelaRef2VAFramePinsV2": {
-    "inputs": {
-      "frame_indices_start": { "name": "Start Frame" },
-      "frame_indices_indices": { "name": "Frame List" }
-    }
-  },
   "MieTelaRuntimeSettingsV2": {
     "inputs": {
-      "vram_budget_amount": { "name": "Amount" },
-      "vram_budget_unit": { "name": "Unit" },
-      "ram_budget_amount": { "name": "Amount" },
-      "ram_budget_unit": { "name": "Unit" },
-      "gpu_limit_percent": { "name": "Limit ({'%'})" }
-    }
-  },
-  "MieTelaTuningSettings": {
-    "inputs": {
-      "qkv_chunk_rows": { "name": "Rows" },
-      "spark_tuning_topk": { "name": "Top-K" },
-      "spark_tuning_warmup": { "name": "Warmup" },
-      "spark_tuning_min_rows": { "name": "Min Rows" },
-      "reuse_blocks": { "name": "Blocks (0 = Tela default)" },
-      "reuse_anchor": { "name": "Anchor Step" },
-      "reuse_schedule": { "name": "Schedule" },
-      "ref_tokens_codec_drop": { "name": "Drop" },
-      "ref_tokens_pcrg_drop": { "name": "Drop" },
-      "ref_tokens_pcrg_sigma": { "name": "Sigma" }
+      "vram_budget_amount": {
+        "name": "Amount"
+      },
+      "vram_budget_unit": {
+        "name": "Unit"
+      },
+      "ram_budget_amount": {
+        "name": "Amount"
+      },
+      "ram_budget_unit": {
+        "name": "Unit"
+      },
+      "gpu_limit_percent": {
+        "name": "Limit ({'%'})"
+      }
     }
   },
   "MieTelaUpscalerOptionsV2": {
     "inputs": {
-      "scale_value": { "name": "Scale" },
-      "seed_value": { "name": "Seed" },
-      "family_detail": { "name": "Detail" },
-      "family_detail_value": { "name": "Detail" },
-      "family_interval": { "name": "Interval" },
-      "family_interval_value": { "name": "Interval" },
-      "family_batch": { "name": "Batch" },
-      "family_batch_value": { "name": "Batch" },
-      "family_overlap": { "name": "Overlap" },
-      "family_overlap_value": { "name": "Overlap" },
-      "family_tile": { "name": "Tile" },
-      "family_tile_value": { "name": "Tile" },
-      "family_tile_overlap": { "name": "Tile Overlap" },
-      "family_tile_overlap_value": { "name": "Tile Overlap" },
-      "family_noise": { "name": "Noise" },
-      "family_noise_value": { "name": "Noise" }
+      "scale_value": {
+        "name": "Scale"
+      },
+      "seed_value": {
+        "name": "Seed"
+      },
+      "family_detail": {
+        "name": "Detail"
+      },
+      "family_detail_value": {
+        "name": "Detail"
+      },
+      "family_interval": {
+        "name": "Interval"
+      },
+      "family_interval_value": {
+        "name": "Interval"
+      },
+      "family_batch": {
+        "name": "Batch"
+      },
+      "family_batch_value": {
+        "name": "Batch"
+      },
+      "family_overlap": {
+        "name": "Overlap"
+      },
+      "family_overlap_value": {
+        "name": "Overlap"
+      },
+      "family_tile": {
+        "name": "Tile"
+      },
+      "family_tile_value": {
+        "name": "Tile"
+      },
+      "family_tile_overlap": {
+        "name": "Tile Overlap"
+      },
+      "family_tile_overlap_value": {
+        "name": "Tile Overlap"
+      },
+      "family_noise": {
+        "name": "Noise"
+      },
+      "family_noise_value": {
+        "name": "Noise"
+      }
+    }
+  },
+  "MieTelaRef2VAFramePinsV2": {
+    "inputs": {
+      "frame_indices_start": {
+        "name": "Start Frame"
+      },
+      "frame_indices_indices": {
+        "name": "Frame List"
+      }
+    }
+  },
+  "MieTelaTuningSettings": {
+    "inputs": {
+      "qkv_chunk_rows": {
+        "name": "Rows"
+      },
+      "spark_tuning_topk": {
+        "name": "Top-K"
+      },
+      "spark_tuning_warmup": {
+        "name": "Warmup"
+      },
+      "spark_tuning_min_rows": {
+        "name": "Min Rows"
+      },
+      "spark_tuning_route": {
+        "name": "Route Mode"
+      },
+      "spark_tuning_top_p": {
+        "name": "Top-P Mass"
+      },
+      "spark_tuning_tau": {
+        "name": "Sol Tau"
+      },
+      "reuse_blocks": {
+        "name": "Blocks (0 = Tela default)"
+      },
+      "reuse_anchor": {
+        "name": "Anchor Step"
+      },
+      "reuse_schedule": {
+        "name": "Schedule"
+      },
+      "ref_tokens_codec_drop": {
+        "name": "Drop"
+      },
+      "ref_tokens_pcrg_drop": {
+        "name": "Drop"
+      },
+      "ref_tokens_pcrg_sigma": {
+        "name": "Sigma"
+      }
+    }
+  },
+  "MieTelaFaceRefineV2Settings": {
+    "inputs": {
+      "tuning_detector": {
+        "name": "Face Detector"
+      },
+      "tuning_fallback_detector": {
+        "name": "Fallback Person Detector"
+      },
+      "tuning_detection_quality": {
+        "name": "Detection Quality"
+      },
+      "tuning_confidence": {
+        "name": "Confidence"
+      },
+      "tuning_padding": {
+        "name": "Stage 1 Padding"
+      },
+      "tuning_feature_padding": {
+        "name": "Stage 2 Feature Padding"
+      },
+      "tuning_smooth_window": {
+        "name": "Smooth Window"
+      },
+      "tuning_paste_region": {
+        "name": "Stage 1 Paste Region"
+      },
+      "tuning_mask_dilation": {
+        "name": "Stage 1 Mask Dilation"
+      },
+      "tuning_feature_mask_dilation": {
+        "name": "Stage 2 Mask Dilation"
+      },
+      "tuning_feather": {
+        "name": "Stage 1 Feather (Source px)"
+      },
+      "tuning_feature_feather": {
+        "name": "Stage 2 Feather (Source px)"
+      },
+      "tuning_colour_match": {
+        "name": "Colour Match"
+      },
+      "tuning_blend_mode": {
+        "name": "Blend Mode"
+      },
+      "tuning_blend": {
+        "name": "Blend"
+      },
+      "tuning_min_face_frames": {
+        "name": "Min Face Frames"
+      },
+      "tuning_max_faces": {
+        "name": "Max Faces (0 = All)"
+      },
+      "tuning_vae_roundtrip_cancel": {
+        "name": "Cancel VAE Roundtrip"
+      },
+      "tuning_use_pipeline_refmods": {
+        "name": "Use Pipeline RefMods"
+      },
+      "tuning_identity_match": {
+        "name": "Identity Match RefMods"
+      },
+      "tuning_face_spectral": {
+        "name": "Face Spectral"
+      },
+      "tuning_face_step_cache": {
+        "name": "Face Step Cache"
+      }
+    }
+  },
+  "MieTelaBodyRefineSettings": {
+    "inputs": {
+      "tuning_detector": {
+        "name": "Person Detector"
+      },
+      "tuning_confidence": {
+        "name": "Confidence"
+      },
+      "tuning_max_faces": {
+        "name": "Max People (0 = All)"
+      },
+      "tuning_canvas_size": {
+        "name": "Canvas Size (0 = Auto)"
+      },
+      "tuning_steps": {
+        "name": "Refine Steps"
+      },
+      "tuning_padding": {
+        "name": "Crop Padding"
+      },
+      "tuning_mask_dilation": {
+        "name": "Mask Dilation"
+      },
+      "tuning_feather": {
+        "name": "Feather (Source px)"
+      },
+      "tuning_colour_match": {
+        "name": "Colour Match"
+      },
+      "tuning_blend": {
+        "name": "Blend"
+      }
+    }
+  },
+  "MieTelaAudioRefineSettings": {
+    "inputs": {
+      "tuning_sampler": {
+        "name": "Sampler"
+      },
+      "tuning_scheduler": {
+        "name": "Scheduler"
+      },
+      "tuning_video_denoise": {
+        "name": "Video Denoise"
+      },
+      "tuning_seed_offset": {
+        "name": "Seed Offset"
+      },
+      "tuning_audio_start_s": {
+        "name": "Refine Start (s)"
+      },
+      "tuning_audio_end_s": {
+        "name": "Refine End (s)"
+      },
+      "tuning_checkpoint": {
+        "name": "Checkpoint Override"
+      },
+      "tuning_audio_attention": {
+        "name": "Attention Override"
+      },
+      "tuning_audio_step_cache": {
+        "name": "Step Cache Override"
+      },
+      "tuning_dc_remove": {
+        "name": "Remove DC Offset"
+      },
+      "tuning_match_loudness": {
+        "name": "Match Pass-1 Loudness"
+      },
+      "tuning_prompt_override": {
+        "name": "Prompt Override"
+      }
     }
   }
 }

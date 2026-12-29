@@ -1,0 +1,1482 @@
+.tela-director {
+    --td-accent: #5fa8ff;
+    --td-accent-soft: rgba(95, 168, 255, 0.16);
+    --td-green: #58d196;
+    --td-green-bg: #1a5c44;
+    --td-green-border: #2f9470;
+    --td-amber: #f0be6f;
+    --td-amber-bg: #6b491c;
+    --td-amber-border: #ad7930;
+    --td-purple: #c4a7ff;
+    --td-cyan: #67d4f5;
+    --td-playhead: #ff4d5a;
+    --td-danger: #f39c9c;
+    --td-danger-border: #8f4242;
+    --td-surface: var(--comfy-menu-bg, #1b1d22);
+    --td-card: var(--comfy-input-bg, #14161a);
+    --td-input: var(--comfy-menu-bg, #23262d);
+    --td-track-bg: #101216;
+    --td-border: var(--border-color, #363a44);
+    --td-fg: var(--fg-color, #eef1f6);
+    --td-muted: var(--descrip-text, #9aa2b0);
+    --scrollbar-thumb: #596172;
+    --scrollbar-track: #14161a;
+
+    box-sizing: border-box;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    width: 100%;
+    border: 1px solid var(--td-border);
+    border-radius: 8px;
+    background: var(--td-surface);
+    color: var(--td-fg);
+    font: 12px/1.35 system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    position: relative;
+    z-index: 1;
+    pointer-events: auto;
+    cursor: default;
+}
+
+.tela-director *,
+.tela-director *::before,
+.tela-director *::after {
+    box-sizing: border-box;
+}
+
+.tela-director-sr-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* Custom Scrollbars (Standard + WebKit fallback) */
+.tela-director-panels,
+.tela-tl-viewport,
+.tela-takes-strip {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+}
+
+@supports not (scrollbar-color: auto) {
+    .tela-director-panels,
+    .tela-tl-viewport,
+    .tela-takes-strip {
+        scrollbar-width: auto;
+    }
+
+    .tela-director-panels::-webkit-scrollbar,
+    .tela-tl-viewport::-webkit-scrollbar,
+    .tela-takes-strip::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .tela-director-panels::-webkit-scrollbar-thumb,
+    .tela-tl-viewport::-webkit-scrollbar-thumb,
+    .tela-takes-strip::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 4px;
+    }
+
+    .tela-director-panels::-webkit-scrollbar-track,
+    .tela-tl-viewport::-webkit-scrollbar-track,
+    .tela-takes-strip::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+    }
+}
+
+/* Header */
+.tela-director-top {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px 6px;
+    border-bottom: 1px solid var(--td-border);
+    background: rgba(255, 255, 255, 0.025);
+}
+
+.tela-director-title-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.tela-director-title {
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.015em;
+    white-space: nowrap;
+}
+
+.tela-director-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 6px;
+    border: 1px solid var(--td-border);
+    border-radius: 999px;
+    background: var(--td-card);
+    color: var(--td-muted);
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tela-director-chip.is-audio {
+    border-color: rgba(95, 168, 255, 0.48);
+    background: var(--td-accent-soft);
+    color: #add2ff;
+}
+
+.tela-director-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--td-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Tabs */
+.tela-director-tabs {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--td-border);
+    background: rgba(0, 0, 0, 0.22);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.tela-director-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.tela-director-tab {
+    position: relative;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--td-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+@media (hover: hover) {
+    .tela-director-tab:hover {
+        color: var(--td-fg);
+    }
+}
+
+.tela-director-tab:focus-visible {
+    outline: 2px solid var(--td-accent);
+    outline-offset: -2px;
+    border-radius: 4px;
+}
+
+.tela-director-tab[aria-selected="true"] {
+    color: var(--td-fg);
+    font-weight: 600;
+}
+
+.tela-director-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 4px 0;
+    border-block-end: 2px solid var(--td-accent);
+}
+
+.tela-director-tab-badge {
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--td-muted);
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+.tela-director-tab[aria-selected="true"] .tela-director-tab-badge {
+    background: var(--td-accent-soft);
+    color: #add2ff;
+}
+
+/* Tab Panels */
+.tela-director-panels {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    overflow-y: auto;
+}
+
+.tela-director-panel {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+
+.tela-director-panel[hidden] {
+    display: none;
+    pointer-events: none;
+}
+
+.tela-director-panel-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px;
+}
+
+/* =========================================================================
+   PROGRAM MONITOR (Video Preview Stage)
+   ========================================================================= */
+.tela-monitor {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--td-border);
+    border-radius: 6px;
+    background: #0b0d11;
+    overflow: hidden;
+}
+
+.tela-monitor-stage {
+    position: relative;
+    width: 100%;
+    height: 168px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 45%, #161922 0%, #090b0f 100%);
+    overflow: hidden;
+}
+
+.tela-monitor.is-collapsed .tela-monitor-stage {
+    height: 0;
+    display: none;
+}
+
+.tela-monitor-video,
+.tela-monitor-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background: transparent;
+}
+
+.tela-monitor-slate {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 14px 18px;
+    text-align: center;
+    max-width: 90%;
+}
+
+.tela-monitor-slate-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--td-amber);
+}
+
+.tela-monitor-slate-prompt {
+    font-size: 11px;
+    color: var(--td-muted);
+    max-height: 3.6em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tela-monitor-overlay {
+    position: absolute;
+    inset: 6px 8px auto 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+    gap: 6px;
+}
+
+.tela-monitor-pill {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(10, 12, 16, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #e4e8f0;
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.tela-monitor-transport {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 5px 8px;
+    border-top: 1px solid var(--td-border);
+    background: #14171d;
+}
+
+.tela-monitor-tc {
+    font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    color: #e7ecf5;
+    padding: 0 4px;
+    white-space: nowrap;
+}
+
+.tela-monitor-tc-total {
+    color: var(--td-muted);
+    font-weight: 400;
+}
+
+/* =========================================================================
+   ACCESSIBLE TOOLBARS (Transport + Timeline Toolbar)
+   ========================================================================= */
+.tela-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.tela-toolbar-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-wrap: wrap;
+}
+
+.tela-toolbar-sep {
+    display: inline-block;
+    inline-size: 0;
+    block-size: 16px;
+    border-inline-start: 1px solid var(--td-border);
+    margin: 0 2px;
+}
+
+.tela-zoom-range {
+    width: 68px;
+    accent-color: var(--td-accent);
+    cursor: pointer;
+    margin: 0 2px;
+}
+
+/* =========================================================================
+   TIMESTAMPED MULTI-TRACK NLE TIMELINE (AE / DaVinci Resolve Style)
+   ========================================================================= */
+.tela-nle {
+    display: flex;
+    border: 1px solid var(--td-border);
+    border-radius: 6px;
+    background: var(--td-track-bg);
+    overflow: hidden;
+    position: relative;
+}
+
+.tela-nle-headers {
+    flex: 0 0 46px;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--td-border);
+    background: #171a20;
+    z-index: 3;
+    user-select: none;
+}
+
+.tela-nle-corner {
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--td-muted);
+    border-bottom: 1px solid var(--td-border);
+    letter-spacing: 0.03em;
+}
+
+.tela-nle-track-hdr {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--td-muted);
+    border-bottom: 1px solid var(--td-border);
+}
+
+.tela-nle-track-hdr.is-v1 {
+    height: 76px;
+    color: #9bc5ff;
+}
+
+.tela-nle-track-hdr.is-a1 {
+    height: 30px;
+    border-bottom: 0;
+    color: var(--td-green);
+}
+
+.tela-nle-track-sub {
+    font-size: 8px;
+    font-weight: 500;
+    opacity: 0.7;
+    text-transform: uppercase;
+}
+
+.tela-tl-viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    position: relative;
+}
+
+.tela-tl-canvas {
+    position: relative;
+    min-width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Timecode Ruler */
+.tela-tl-ruler {
+    position: relative;
+    height: 22px;
+    border-bottom: 1px solid var(--td-border);
+    background: #15181e;
+    cursor: ew-resize;
+    user-select: none;
+    touch-action: none;
+}
+
+.tela-tl-tick {
+    position: absolute;
+    bottom: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.16);
+    height: 6px;
+    pointer-events: none;
+}
+
+.tela-tl-tick.is-major {
+    height: 11px;
+    border-left-color: rgba(255, 255, 255, 0.34);
+}
+
+.tela-tl-tick-label {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    font: 500 9px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    color: var(--td-muted);
+    white-space: nowrap;
+}
+
+/* V1 Video Track */
+.tela-tl-v1 {
+    position: relative;
+    height: 76px;
+    display: flex;
+    align-items: stretch;
+    padding: 5px 4px;
+    gap: 2px;
+    border-bottom: 1px solid var(--td-border);
+    background: repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.015) 0,
+        rgba(255, 255, 255, 0.015) 1px,
+        transparent 1px,
+        transparent 40px
+    );
+}
+
+.tela-tl-v1.is-dragover {
+    background: var(--td-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--td-accent);
+}
+
+.tela-tl-clip {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 4px 6px;
+    border: 1px solid var(--td-border);
+    border-radius: 5px;
+    background-color: #1c222d;
+    background-size: auto 100%;
+    background-position: left center;
+    background-repeat: repeat-x;
+    color: #f2f5fa;
+    cursor: pointer;
+    overflow: hidden;
+    user-select: none;
+    text-align: left;
+    min-width: 72px;
+}
+
+.tela-tl-clip::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        180deg,
+        rgba(10, 12, 16, 0.72) 0%,
+        rgba(10, 12, 16, 0.28) 45%,
+        rgba(10, 12, 16, 0.84) 100%
+    );
+    pointer-events: none;
+}
+
+.tela-tl-clip.is-cut-left {
+    border-left: 2px solid var(--td-amber);
+}
+
+.tela-tl-clip.is-cont {
+    border-top: 2px solid var(--td-green);
+}
+
+.tela-tl-clip.is-fl2va {
+    border-top: 2px solid var(--td-purple);
+}
+
+.tela-tl-clip.is-clip-media {
+    border-top: 2px solid var(--td-cyan);
+}
+
+.tela-tl-clip.is-selected {
+    border-color: var(--td-accent);
+    box-shadow: 0 0 0 1px var(--td-accent), inset 0 0 0 1px rgba(95, 168, 255, 0.45);
+}
+
+.tela-tl-clip.is-dragging {
+    opacity: 0.45;
+}
+
+.tela-tl-clip.is-drop-before {
+    box-shadow: -3px 0 0 0 var(--td-accent);
+}
+
+.tela-tl-clip.is-drop-after {
+    box-shadow: 3px 0 0 0 var(--td-accent);
+}
+
+.tela-tl-clip.is-dragover {
+    box-shadow: inset 0 0 0 2px var(--td-accent);
+}
+
+.tela-tl-overlap-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    background: repeating-linear-gradient(
+        -45deg,
+        rgba(88, 209, 150, 0.22),
+        rgba(88, 209, 150, 0.22) 3px,
+        transparent 3px,
+        transparent 6px
+    );
+    border-right: 1px dashed rgba(88, 209, 150, 0.55);
+    pointer-events: none;
+    z-index: 1;
+}
+
+.tela-tl-clip-head,
+.tela-tl-clip-foot {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.tela-tl-clip-head {
+    font-size: 10.5px;
+    font-weight: 700;
+}
+
+.tela-tl-clip-foot {
+    font-size: 9.5px;
+    color: #d6dce8;
+    justify-content: space-between;
+}
+
+.tela-tl-clip-snippet {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.tela-tl-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.tela-tl-status-dot.is-cached {
+    background: var(--td-green);
+    box-shadow: 0 0 4px rgba(88, 209, 150, 0.7);
+}
+
+.tela-tl-status-dot.is-pending {
+    border: 1.5px solid var(--td-amber);
+    background: transparent;
+}
+
+.tela-tl-take-pill {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(10, 12, 16, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #c7f3dc;
+    font-size: 8.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tela-tl-dur {
+    margin-left: auto;
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #cfd6e3;
+    white-space: nowrap;
+}
+
+/* A1 Audio Track */
+.tela-tl-a1 {
+    position: relative;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    padding: 3px 4px;
+    gap: 2px;
+    background: #101417;
+}
+
+.tela-tl-audio-clip {
+    position: relative;
+    flex: 0 0 auto;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(88, 209, 150, 0.35);
+    background: linear-gradient(90deg, rgba(26, 92, 68, 0.42), rgba(26, 92, 68, 0.25));
+    color: #b7eed2;
+    font-size: 9.5px;
+    font-weight: 600;
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 72px;
+}
+
+.tela-tl-audio-clip.is-silent {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.04),
+        rgba(255, 255, 255, 0.04) 4px,
+        transparent 4px,
+        transparent 8px
+    );
+    color: var(--td-muted);
+}
+
+.tela-tl-audio-clip.is-driving {
+    width: 100%;
+    flex: 1 1 auto;
+    border-color: rgba(95, 168, 255, 0.5);
+    background: rgba(95, 168, 255, 0.18);
+    color: #b5d7ff;
+    cursor: default;
+}
+
+.tela-tl-audio-clip.is-selected {
+    border-color: var(--td-accent);
+}
+
+/* Playhead Needle */
+.tela-tl-playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    background: var(--td-playhead);
+    pointer-events: none;
+    z-index: 6;
+    box-shadow: 0 0 6px rgba(255, 77, 90, 0.55);
+}
+
+.tela-tl-playhead::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -5px;
+    width: 11px;
+    height: 10px;
+    background: var(--td-playhead);
+    clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+
+/* =========================================================================
+   TAKES BIN (Per-Clip Retake Switcher)
+   ========================================================================= */
+.tela-takes-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 7px;
+    border: 1px solid var(--td-border);
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.22);
+}
+
+.tela-takes-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--td-muted);
+}
+
+.tela-takes-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 3px;
+}
+
+.tela-take-card {
+    position: relative;
+    flex: 0 0 118px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--td-border);
+    border-radius: 5px;
+    background: var(--td-card);
+    color: var(--td-fg);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+}
+
+.tela-take-card.is-active {
+    border-color: var(--td-green);
+    background: rgba(88, 209, 150, 0.12);
+}
+
+@media (hover: hover) {
+    .tela-take-card:hover {
+        border-color: var(--td-accent);
+    }
+}
+
+.tela-take-thumb {
+    width: 100%;
+    height: 40px;
+    border-radius: 3px;
+    background: #0d0f13;
+    background-size: cover;
+    background-position: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: var(--td-muted);
+    overflow: hidden;
+}
+
+.tela-take-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.tela-take-active-tag {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--td-green-bg);
+    color: #fff;
+    font-size: 8.5px;
+    font-weight: 700;
+}
+
+.tela-take-meta {
+    font-size: 9px;
+    color: var(--td-muted);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tela-take-del {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    border: 0;
+    border-radius: 3px;
+    background: rgba(10, 12, 16, 0.78);
+    color: var(--td-muted);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+@media (hover: hover) {
+    .tela-take-del:hover {
+        background: rgba(143, 66, 66, 0.85);
+        color: #fff;
+    }
+}
+
+/* Context Menu */
+.tela-ctx-menu {
+    position: fixed;
+    z-index: 9999;
+    min-width: 175px;
+    padding: 4px;
+    border: 1px solid var(--td-border);
+    border-radius: 6px;
+    background: #1b1e25;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.tela-ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--td-fg);
+    font: inherit;
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .tela-ctx-item:hover {
+        background: var(--td-accent-soft);
+    }
+}
+
+.tela-ctx-item.is-danger {
+    color: var(--td-danger);
+}
+
+.tela-ctx-sep {
+    height: 1px;
+    background: var(--td-border);
+    margin: 2px 4px;
+}
+
+/* Badges & Buttons */
+.tela-chunk-badge {
+    font-size: 8.5px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 3px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.tela-chunk-badge.is-start { background: rgba(95, 168, 255, 0.28); color: #add2ff; }
+.tela-chunk-badge.is-cut { background: rgba(240, 190, 111, 0.26); color: var(--td-amber); }
+.tela-chunk-badge.is-cont { background: rgba(88, 209, 150, 0.24); color: var(--td-green); }
+.tela-chunk-badge.is-fl2va { background: rgba(196, 167, 255, 0.24); color: var(--td-purple); }
+.tela-chunk-badge.is-clip-cut { background: rgba(103, 212, 245, 0.24); color: var(--td-cyan); }
+.tela-chunk-badge.is-clip-cont { background: rgba(88, 209, 150, 0.24); color: var(--td-green); }
+
+.tela-director-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.tela-director-section-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--td-muted);
+}
+
+.tela-director-btn-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.tela-director-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    padding: 3px 8px;
+    border: 1px solid var(--td-border);
+    border-radius: 5px;
+    background: var(--td-input);
+    color: inherit;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tela-director-btn,
+    .tela-director-tab,
+    .tela-take-card {
+        transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+    }
+}
+
+@media (hover: hover) {
+    .tela-director-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+        border-color: var(--td-fg);
+    }
+}
+
+.tela-director-btn:focus-visible {
+    outline: 2px solid var(--td-accent);
+    outline-offset: 1px;
+}
+
+.tela-director-btn:disabled,
+.tela-director-btn[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.tela-director-btn.is-sm {
+    padding: 2px 6px;
+    font-size: 10.5px;
+}
+
+.tela-director-btn[aria-pressed="true"] {
+    border-color: var(--td-accent);
+    background: var(--td-accent-soft);
+    color: #cde3ff;
+    box-shadow: inset 0 0 0 1px rgba(95, 168, 255, 0.35);
+}
+
+.tela-director-btn.is-primary {
+    background: var(--td-green-bg);
+    border-color: var(--td-green-border);
+    color: #fff;
+    font-weight: 600;
+}
+
+@media (hover: hover) {
+    .tela-director-btn.is-primary:hover:not(:disabled) {
+        background: #217355;
+        border-color: #42b88e;
+    }
+}
+
+.tela-director-btn.is-warn {
+    background: var(--td-amber-bg);
+    border-color: var(--td-amber-border);
+    color: #fff;
+}
+
+@media (hover: hover) {
+    .tela-director-btn.is-warn:hover:not(:disabled) {
+        background: #805722;
+        border-color: #cf9644;
+    }
+}
+
+.tela-director-btn.is-danger {
+    border-color: var(--td-danger-border);
+    color: var(--td-danger);
+}
+
+.tela-director-btn.is-media {
+    border-color: rgba(196, 167, 255, 0.45);
+    color: var(--td-purple);
+}
+
+.tela-director-btn.is-active {
+    border-color: var(--td-amber);
+    background: rgba(240, 190, 111, 0.16);
+    color: var(--td-amber);
+}
+
+.tela-director-btn.is-active-cont {
+    border-color: var(--td-green);
+    background: rgba(88, 209, 150, 0.18);
+    color: var(--td-green);
+}
+
+/* Cards & Forms */
+.tela-director-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 9px;
+    border: 1px solid var(--td-border);
+    border-radius: 6px;
+    background: var(--td-card);
+}
+
+.tela-director-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.tela-director-card-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+.tela-director-subnote {
+    font-size: 10px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--td-muted);
+}
+
+.tela-director-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.tela-director-grid.is-2col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tela-director-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    font-size: 10px;
+    color: var(--td-muted);
+}
+
+.tela-director-field-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.tela-director-field-hint {
+    font-size: 9.5px;
+    color: var(--td-muted);
+    opacity: 0.85;
+}
+
+.tela-director-field.is-linked .tela-director-field-hint {
+    color: var(--td-accent);
+    opacity: 1;
+}
+
+.tela-director-field.is-disabled {
+    opacity: 0.5;
+}
+
+.tela-director-field input[type="number"],
+.tela-director-field input[type="text"],
+.tela-director-field select,
+.tela-director-prompt,
+.tela-director-textarea {
+    width: 100%;
+    padding: 4px 6px;
+    border: 1px solid var(--td-border);
+    border-radius: 4px;
+    background: var(--td-input);
+    color: var(--td-fg);
+    font: inherit;
+    font-size: 11px;
+    pointer-events: auto;
+}
+
+.tela-director-field input[type="number"],
+.tela-director-field input[type="text"],
+.tela-director-prompt,
+.tela-director-textarea {
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.tela-director-field select { cursor: pointer; }
+
+.tela-director-field input:focus-visible,
+.tela-director-field select:focus-visible,
+.tela-director-prompt:focus-visible,
+.tela-director-textarea:focus-visible {
+    outline: 2px solid var(--td-accent);
+    outline-offset: -1px;
+}
+
+.tela-director-inline-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+}
+
+.tela-director-inline-row > .tela-director-field {
+    flex: 1 1 0;
+}
+
+.tela-director-input-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.tela-director-input-row > input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.tela-director-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--td-fg);
+    cursor: pointer;
+    user-select: none;
+}
+
+.tela-director-checkbox input {
+    accent-color: var(--td-accent);
+    margin: 0;
+}
+
+.tela-director-prompt {
+    min-height: 62px;
+    resize: vertical;
+    line-height: 1.4;
+}
+
+.tela-director-textarea {
+    min-height: 60px;
+    resize: vertical;
+    line-height: 1.38;
+}
+
+.tela-director-textarea.is-mono {
+    min-height: 86px;
+    font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Disclosures */
+.tela-director-disclosure {
+    border: 1px solid var(--td-border);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.015);
+}
+
+.tela-director-disclosure > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--td-muted);
+    cursor: pointer;
+    user-select: none;
+}
+
+.tela-director-disclosure > summary::-webkit-details-marker { display: none; }
+
+.tela-director-disclosure > summary::before {
+    content: "";
+    inline-size: 0.6em;
+    block-size: 0.6em;
+    flex-shrink: 0;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    transform: translateY(-1px) rotate(-45deg);
+}
+
+.tela-director-disclosure[open] > summary { color: var(--td-fg); }
+.tela-director-disclosure[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+
+.tela-director-disclosure-badge {
+    margin-left: auto;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--td-accent-soft);
+    color: #add2ff;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.tela-director-disclosure-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 8px 8px;
+}
+
+/* Footer */
+.tela-director-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 7px 10px 8px;
+    border-top: 1px solid var(--td-border);
+    background: rgba(0, 0, 0, 0.22);
+}
+
+.tela-director-footer-main {
+    flex: 1 1 160px;
+}
+
+.tela-director-retake-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.tela-director-note {
+    font-size: 10.5px;
+    color: var(--td-muted);
+    line-height: 1.35;
+}
+
+.tela-director-upload-notice {
+    padding: 4px 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(95, 168, 255, 0.35);
+    background: var(--td-accent-soft);
+    color: #cfe3ff;
+    font-size: 10.5px;
+}
+
+.tela-director-upload-notice.is-error {
+    border-color: var(--td-danger-border);
+    background: rgba(143, 66, 66, 0.22);
+    color: var(--td-danger);
+}
+
+/* Inline Media Stage */
+.tela-media-stage { display: flex; flex-direction: column; gap: 6px; }
+
+.tela-media-dropbar {
+    width: 100%;
+    padding: 6px 10px;
+    border: 1px dashed var(--td-border);
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.015);
+    color: var(--td-muted);
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+    text-align: center;
+}
+
+.tela-fl2va-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+}
+
+.tela-fl2va-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px;
+    border: 1px dashed var(--td-border);
+    border-radius: 5px;
+    background: var(--td-input);
+    cursor: pointer;
+    min-height: 76px;
+}
+
+.tela-fl2va-slot.has-img { border-style: solid; }
+.tela-fl2va-slot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--td-muted);
+}
+
+.tela-fl2va-clear {
+    border: 0;
+    background: transparent;
+    color: var(--td-muted);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 0 2px;
+}
+
+.tela-fl2va-img {
+    width: 100%;
+    height: 58px;
+    object-fit: cover;
+    border-radius: 3px;
+    background: #101216;
+    display: block;
+}
+
+.tela-fl2va-empty {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: var(--td-muted);
+    text-align: center;
+}
+
+.tela-clip-preview {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px;
+    border: 1px solid var(--td-border);
+    border-radius: 5px;
+    background: var(--td-input);
+}
+
+.tela-clip-video {
+    width: 128px;
+    height: 76px;
+    border-radius: 4px;
+    background: #0d0f12;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.tela-clip-controls {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tela-clip-name {
+    font-size: 11px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tela-fl2va-slot.is-dragover,
+.tela-media-dropbar.is-dragover,
+.tela-clip-preview.is-dragover {
+    border-color: var(--td-accent) !important;
+    background: var(--td-accent-soft) !important;
+}
+
+/* Size-aware layout adaptation */
+@container (max-width: 480px) {
+    .tela-director-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tela-monitor-stage {
+        height: 132px;
+    }
+
+    .tela-clip-preview {
+        flex-direction: column;
+    }
+
+    .tela-clip-video {
+        width: 100%;
+        max-height: 130px;
+    }
+}
+
+@container (min-width: 720px) {
+    .tela-monitor-stage {
+        height: 204px;
+    }
+}

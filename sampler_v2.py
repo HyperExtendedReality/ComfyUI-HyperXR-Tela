@@ -3,9 +3,13 @@
 import folder_paths
 import torch
 import torch.nn.functional as F
-from comfy_api.latest import io
+from comfy_api.latest import io, ui
 from .h3_canvas import CanvasInput, empty_samples, geometry
 
+from .face_refine import (
+    AUTO_FACE_REFINE, DEFAULT_BODY_REFINE, DEFAULT_FACE_REFINE, DEFAULT_FACE_REFINE_V2,
+    detector_list, fallback_detector_list,
+)
 from .latent_worker import PREVIEW_DECODERS, PREVIEW_DEFAULTS, PREVIEW_TOOLTIP, REBLOCK_REUSE_MODES, SAME_SIZE_REFINE
 from .backend import AUDIO_MODES, MAX_REFERENCE_IMAGES
 from .nodes import TelaLoRAStack, TelaRuntimeNode, plato_key_input, ref2va_inputs
@@ -209,6 +213,9 @@ MORE_SAMPLERS = ["res_multistep", "dpmpp_2m", "res_2s", "er_sde", "euler_ancestr
 REFINE_SAMPLERS = [SAME_SAMPLER, "euler", "lcm", *MORE_SAMPLERS, "piflow"]
 
 
+STAGE2_SPARK_ROUTES = ("default", "adaptive", "sol", "topk")
+
+
 def stage2_warmup_inputs():
     return [
         io.Combo.Input("stage2_spark_warmup_mode", display_name="Stage 2 Spark Warmup",
@@ -217,6 +224,19 @@ def stage2_warmup_inputs():
         io.Float.Input("stage2_spark_warmup", display_name="Stage 2 Warmup Ratio", default=0., min=0., max=1.,
                        step=.01, optional=True, advanced=True, socketless=True,
                        tooltip="0 explicitly disables dense warmup on the second pass. 1 warms up for the whole pass."),
+        io.Combo.Input("stage2_spark_route", display_name="Stage 2 Spark Route",
+                       options=list(STAGE2_SPARK_ROUTES), default="default", optional=True, advanced=True,
+                       socketless=True,
+                       tooltip="Override Spark routing for the second pass only: adaptive (Spark2), sol (zero-reblock), or topk."),
+        io.Float.Input("stage2_spark_topk", display_name="Stage 2 Spark Top-K", default=0., min=0., max=.99,
+                       step=.01, optional=True, advanced=True, socketless=True,
+                       tooltip="0 inherits Stage 1 Top-K. Positive values override Stage 2 Top-K (e.g. 0.15-0.25)."),
+        io.Float.Input("stage2_spark_top_p", display_name="Stage 2 Spark Top-P", default=0., min=0., max=.99,
+                       step=.01, optional=True, advanced=True, socketless=True,
+                       tooltip="0 inherits Stage 1 Top-P. Positive values override Stage 2 cumulative mass target (e.g. 0.90-0.95)."),
+        io.Float.Input("stage2_spark_tau", display_name="Stage 2 Spark Tau", default=0., min=0., max=10.,
+                       step=.1, optional=True, advanced=True, socketless=True,
+                       tooltip="0 inherits Stage 1 Tau. Positive values override Stage 2 Sol-Attn threshold in nats."),
     ]
 
 
@@ -226,12 +246,31 @@ def bounded_ratio(value, limit, name):
     return float(value)
 
 
-def set_stage2_warmup(spec, mode, value):
-    if mode == "default" or spec["mode"] == "upscale_only":
+def set_stage2_warmup(spec, mode, value, *, route="default", topk=0., top_p=0., tau=0.):
+    if spec["mode"] == "upscale_only":
         return
-    if mode != "Custom":
-        raise ValueError("Stage 2 Spark Warmup must be default or Custom.")
-    spec["stage2_spark_warmup"] = bounded_ratio(value, 1, "Stage 2 Spark Warmup")
+    if mode != "default":
+        if mode != "Custom":
+            raise ValueError("Stage 2 Spark Warmup must be default or Custom.")
+        spec["stage2_spark_warmup"] = bounded_ratio(value, 1, "Stage 2 Spark Warmup")
+    if route != "default":
+        if route not in STAGE2_SPARK_ROUTES[1:]:
+            raise ValueError(f"Stage 2 Spark Route must be one of {', '.join(STAGE2_SPARK_ROUTES)}.")
+        spec["stage2_spark_route"] = route
+    if topk:
+        v = bounded_ratio(topk, 1, "Stage 2 Spark Top-K")
+        if not 0 < v < 1:
+            raise ValueError("Stage 2 Spark Top-K must be in (0, 1).")
+        spec["stage2_spark_topk"] = v
+    if top_p:
+        v = bounded_ratio(top_p, 1, "Stage 2 Spark Top-P")
+        if not 0 < v < 1:
+            raise ValueError("Stage 2 Spark Top-P must be in (0, 1).")
+        spec["stage2_spark_top_p"] = v
+    if tau:
+        if type(tau) not in (int, float) or not 0 < tau <= 10:
+            raise ValueError("Stage 2 Spark Tau must be a number in (0, 10].")
+        spec["stage2_spark_tau"] = float(tau)
 
 
 def refine_sampler_input(name="refine_sampler", tooltip=None):
@@ -282,7 +321,8 @@ class TelaNativeUpscaleSettings(io.ComfyNode):
     @classmethod
     def execute(cls, upscale_model, mode, scale, refine_denoise, options=None,
                 low_res_steps=4, high_res_steps=2, split_sigma=0., refine_steps=0, refine_sampler=SAME_SAMPLER,
-                stage2_spark_warmup_mode="default", stage2_spark_warmup=0.):
+                stage2_spark_warmup_mode="default", stage2_spark_warmup=0.,
+                stage2_spark_route="default", stage2_spark_topk=0., stage2_spark_top_p=0., stage2_spark_tau=0.):
         settings = dict(options or {})
         if mode == "off":
             settings.pop("native_upscale", None)
@@ -315,7 +355,9 @@ class TelaNativeUpscaleSettings(io.ComfyNode):
                 if not upscale_model or upscale_model == NO_UPSCALER:
                     raise ValueError(NO_UPSCALER)
                 spec["path"] = str(folder_paths.get_full_path_or_raise("latent_upscale_models", upscale_model))
-            set_stage2_warmup(spec, stage2_spark_warmup_mode, stage2_spark_warmup)
+            set_stage2_warmup(spec, stage2_spark_warmup_mode, stage2_spark_warmup,
+                              route=stage2_spark_route, topk=stage2_spark_topk,
+                              top_p=stage2_spark_top_p, tau=stage2_spark_tau)
             settings["native_upscale"] = spec
         return io.NodeOutput(settings)
 
@@ -460,6 +502,314 @@ class TelaPrefixNoiseOptions(io.ComfyNode):
     def execute(cls, prefix_noise_aug=0., options=None):
         value = bounded_ratio(prefix_noise_aug, .5, "Prefix Noise")
         return io.NodeOutput({**(options or {}), "prefix_noise_aug": value})
+
+
+def refine_settings_output(key, config, options, refmods):
+    hints = None
+    if refmods is not None:
+        from .refmod_options import loader_entries
+        from .refmod_replay import format_refmod_hints
+
+        config["refmod_entries"] = tuple(loader_entries(refmods))
+        hints = format_refmod_hints(config["refmod_entries"])
+    merged = {**(options or {}), key: config}
+    return io.NodeOutput(merged, ui=ui.PreviewText(hints)) if hints else io.NodeOutput(merged)
+
+
+class TelaFaceRefineSettings(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return settings_schema(
+            "MieTelaFaceRefineSettings", "Tela Face Refine Settings",
+            description="Refine detected faces with H3 while keeping audio fixed. Connect options to an H3 V2 sampler.",
+            inputs=[
+            io.Boolean.Input("enabled", display_name="Enable Face Refine", default=DEFAULT_FACE_REFINE["enabled"],
+                             tooltip="Refine all detected faces with the base H3 model and no image references, "
+                                     "keeping audio fixed. Works on FL2VA and Ref2VA V2 samplers."),
+            io.Combo.Input("detector", display_name="Face Detector", options=["auto", *detector_list()],
+                           tooltip="YOLO face detector in models/ultralytics/bbox/. auto uses the largest installed one."),
+            io.Float.Input("confidence", display_name="Confidence", default=DEFAULT_FACE_REFINE["confidence"],
+                           min=0.05, max=0.95, step=0.05),
+            io.Int.Input("canvas_size", display_name="Canvas Size", default=DEFAULT_FACE_REFINE["canvas_size"],
+                         min=256, max=1024, step=32,
+                         tooltip="Square crop canvas handed to H3 (multiples of 32)."),
+            io.Int.Input("steps", display_name="Refine Steps", default=DEFAULT_FACE_REFINE["steps"],
+                         min=1, max=50),
+            io.Float.Input("denoise", display_name="Denoise", default=DEFAULT_FACE_REFINE["denoise"],
+                           min=0.0, max=1.0, step=0.01),
+            io.Float.Input("padding", display_name="Crop Padding", default=DEFAULT_FACE_REFINE["padding"],
+                           min=1.2, max=5.0, step=0.1, optional=True),
+            io.Int.Input("smooth_window", display_name="Smooth Window", default=DEFAULT_FACE_REFINE["smooth_window"],
+                         min=1, max=31, step=2, optional=True),
+            io.Combo.Input("paste_region", display_name="Paste Region",
+                           options=["face_ellipse", "face_hull", "face_semantic", "face_only"],
+                           default=DEFAULT_FACE_REFINE["paste_region"], optional=True,
+                           tooltip="face_semantic uses local SegFace weights (models/face_fix/parsers/) if installed; face_hull uses InsightFace convex-hull landmarks (falls back to face_ellipse)."),
+            io.Combo.Input("mask_preset", display_name="Semantic Mask Preset",
+                           options=["core_face", "portrait_safe", "head"],
+                           default=DEFAULT_FACE_REFINE["mask_preset"], optional=True,
+                           tooltip="Used when Paste Region is face_semantic."),
+            io.Combo.Input("detection_quality", display_name="Detection Quality",
+                           options=["balanced", "maximum"],
+                           default=DEFAULT_FACE_REFINE["detection_quality"], optional=True,
+                           tooltip="'maximum' adds overlapping 2x2 tiled YOLO detection to catch small/distant faces."),
+            io.Boolean.Input("auto_denoise", display_name="Auto Denoise (By Face Size)",
+                             default=DEFAULT_FACE_REFINE["auto_denoise"], optional=True,
+                             tooltip="Scale sampling denoise down for larger close-up faces and up for smaller distant faces."),
+            io.Combo.Input("fallback_detector", display_name="Fallback Person Detector",
+                           options=["auto", *fallback_detector_list()],
+                           default="auto", optional=True,
+                           tooltip="Filters strictly to class 0 (person). Supports yolo26*-seg.pt / person_yolov8m-seg.pt in models/ultralytics/segm/."),
+            io.Int.Input("mask_dilation", display_name="Mask Dilation", default=DEFAULT_FACE_REFINE["mask_dilation"],
+                         min=0, max=128, step=2, optional=True),
+            io.Float.Input("mask_grow_percent", display_name="Mask Grow % (0 = Use px)",
+                           default=DEFAULT_FACE_REFINE["mask_grow_percent"], min=0.0, max=50.0, step=0.5,
+                           optional=True,
+                           tooltip="If > 0, overrides Mask Dilation with a percentage of face height."),
+            io.Int.Input("feather", display_name="Feather (Source px)", default=DEFAULT_FACE_REFINE["feather"],
+                         min=0, max=128, step=2, optional=True),
+            io.Float.Input("feather_percent", display_name="Feather % (0 = Use px)",
+                           default=DEFAULT_FACE_REFINE["feather_percent"], min=0.0, max=50.0, step=0.5,
+                           optional=True,
+                           tooltip="If > 0, overrides Feather with a percentage of face height."),
+            io.Float.Input("colour_match", display_name="Colour Match", default=DEFAULT_FACE_REFINE["colour_match"],
+                           min=0.0, max=1.0, step=0.05, optional=True),
+            io.Combo.Input("blend_mode", display_name="Blend Mode",
+                           options=["alpha", "multiband"],
+                           default=DEFAULT_FACE_REFINE["blend_mode"], optional=True,
+                           tooltip="'multiband' uses 4-level Laplacian pyramid blending to hide low-frequency exposure seams."),
+            io.Float.Input("blend", display_name="Blend", default=DEFAULT_FACE_REFINE["blend"],
+                           min=0.0, max=1.0, step=0.05, optional=True),
+            io.Int.Input("min_face_frames", display_name="Min Face Frames",
+                         default=DEFAULT_FACE_REFINE["min_face_frames"], min=1, max=100, optional=True),
+            io.Int.Input("max_faces", display_name="Max Faces (0 = All)",
+                         default=DEFAULT_FACE_REFINE["max_faces"], min=0, max=32, optional=True),
+            io.Boolean.Input("vae_roundtrip_cancel", display_name="Cancel VAE Roundtrip",
+                             default=DEFAULT_FACE_REFINE["vae_roundtrip_cancel"], optional=True,
+                             tooltip="Transfer only the residual delta decode(refined) - decode(clean) onto the crop."),
+            io.Boolean.Input("use_pipeline_refmods", display_name="Use Pipeline RefMods",
+                             default=DEFAULT_FACE_REFINE["use_pipeline_refmods"], optional=True,
+                             tooltip="Off by default so pipeline RefMods apply only to generation and face refine uses only its own RefMods input."),
+            io.Boolean.Input("identity_match", display_name="Identity Match RefMods",
+                             default=DEFAULT_FACE_REFINE["identity_match"], optional=True,
+                             tooltip="Match each detected person to their own RefMod via InsightFace ArcFace when multiple people and RefMods are present."),
+            io.Int.Input("refmod_max_blocks", display_name="RefMod Max Blocks (0 = All)",
+                         default=DEFAULT_FACE_REFINE["refmod_max_blocks"], min=0, max=64, optional=True,
+                         tooltip="Cap RefMod image/video blocks during face refine to keep attention fast on large bundles."),
+            io.Float.Input("refmod_scale", display_name="RefMod Latent Scale",
+                           default=DEFAULT_FACE_REFINE["refmod_scale"], min=0.25, max=1.0, step=0.05, optional=True,
+                           tooltip="Downscale visual RefMod latents during face refine (0.75 cuts ~44% of RefMod tokens)."),
+            io.Int.Input("refmod_max_tokens", display_name="RefMod Max Tokens (0 = Unlimited)",
+                         default=DEFAULT_FACE_REFINE["refmod_max_tokens"], min=0, max=65536, step=256, optional=True,
+                         tooltip="Cap total visual RefMod tokens during face refine to prevent DiT attention OOM on multi-frame bundles."),
+            io.Combo.Input("face_spectral", display_name="Face Spectral",
+                           options=["inherit", "off", "on", "speed"],
+                           default=DEFAULT_FACE_REFINE["face_spectral"], optional=True,
+                           tooltip="Override Spectral tracing only during face refine. 'speed' scales dense RefMods on coarse steps; 'off' maximizes face detail."),
+            io.Combo.Input("face_step_cache", display_name="Face Step Cache",
+                           options=["inherit", "off", "liteca", "reuse", "tea", "taylor"],
+                           default=DEFAULT_FACE_REFINE["face_step_cache"], optional=True,
+                           tooltip="Override Step Cache only during face refine. LiteCa targets deterministic Euler with 10+ steps (usually skipped/unnecessary on 8-step Turbo)."),
+            io.Combo.Input("tuning", display_name="Tuning", options=["auto", "custom"], default="auto", optional=True,
+                           tooltip="auto picks the detectors, crop, mask and RefMod detail. custom shows every setting."),
+        ], extra_inputs=[
+            io.Custom("H3_REF_MODS").Input("refmods", optional=True,
+                                           tooltip="Optional Ref2VA H3_REF_MODS input to preserve face identity. "
+                                                   "Overrides pipeline RefMods during face refine."),
+        ])
+
+    @classmethod
+    def execute(cls, options=None, refmods=None, tuning="custom", **settings):
+        if tuning not in ("auto", "custom"):
+            raise ValueError("Face refine tuning must be auto or custom.")
+        if tuning == "auto":
+            # Values behind the hidden widgets stay saved in the workflow but do not apply.
+            settings = {**AUTO_FACE_REFINE, **{k: v for k, v in settings.items() if k in ("enabled", "denoise")}}
+        config = {**DEFAULT_FACE_REFINE, **settings, "region": "face"}
+        if config["enabled"]:
+            if not 0.0 <= config["denoise"] <= 1.0:
+                raise ValueError("Face refine denoise must be between 0 and 1.")
+            if config["steps"] < 1:
+                raise ValueError("Face refine steps must be a positive integer.")
+            if config["canvas_size"] < 256 or config["canvas_size"] % 32:
+                raise ValueError("Face refine canvas size must be at least 256 and a multiple of 32.")
+        return refine_settings_output("face_refine", config, options, refmods)
+
+
+class TelaFaceRefineV2Settings(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        d = DEFAULT_FACE_REFINE_V2
+        return settings_schema(
+            "MieTelaFaceRefineV2Settings", "Tela Face Refine V2 Settings",
+            description="Two-stage coarse-to-fine face refinement (general face pass followed by tight eyes/nose/mouth pass).",
+            inputs=[
+            io.Boolean.Input("enabled", display_name="Enable Face Refine V2", default=True,
+                             tooltip="Two-stage coarse-to-fine face refinement: Stage 1 runs a fast general face "
+                                     "denoise, then Stage 2 tight-crops eyes, nose, and mouth together at higher "
+                                     "effective pixel density on a compact canvas."),
+            io.Int.Input("coarse_canvas", display_name="Stage 1 Canvas (Face)", default=d["coarse_canvas"],
+                         min=256, max=768, step=32,
+                         tooltip="Stage 1 general face canvas for the largest face (smaller faces scale proportionally)."),
+            io.Int.Input("coarse_steps", display_name="Stage 1 Steps", default=d["coarse_steps"],
+                         min=0, max=20,
+                         tooltip="Quick general face denoise steps (0 skips Stage 1)."),
+            io.Float.Input("coarse_denoise", display_name="Stage 1 Denoise", default=d["coarse_denoise"],
+                           min=0.0, max=1.0, step=0.01),
+            io.Int.Input("feature_canvas", display_name="Stage 2 Canvas (Eyes/Nose/Mouth)", default=d["feature_canvas"],
+                         min=256, max=768, step=32,
+                         tooltip="Stage 2 tight eyes+nose+mouth canvas for the largest face (smaller faces scale proportionally)."),
+            io.Int.Input("feature_steps", display_name="Stage 2 Steps", default=d["feature_steps"],
+                         min=0, max=20,
+                         tooltip="High-detail inner-feature steps (0 skips Stage 2)."),
+            io.Float.Input("feature_denoise", display_name="Stage 2 Denoise", default=d["feature_denoise"],
+                           min=0.0, max=1.0, step=0.01),
+            io.DynamicCombo.Input("tuning", display_name="Tuning", options=[
+                io.DynamicCombo.Option("auto", []),
+                io.DynamicCombo.Option("custom", [
+                    io.Combo.Input("detector", display_name="Face Detector", options=["auto", *detector_list()]),
+                    io.Combo.Input("fallback_detector", display_name="Fallback Person Detector",
+                                   options=["auto", *fallback_detector_list()], default="auto"),
+                    io.Combo.Input("detection_quality", display_name="Detection Quality",
+                                   options=["balanced", "maximum"], default=d["detection_quality"]),
+                    io.Float.Input("confidence", display_name="Confidence", default=d["confidence"],
+                                   min=0.05, max=0.95, step=0.05),
+                    io.Float.Input("padding", display_name="Stage 1 Padding", default=d["padding"],
+                                   min=1.2, max=5.0, step=0.1),
+                    io.Float.Input("feature_padding", display_name="Stage 2 Feature Padding",
+                                   default=d["feature_padding"], min=1.05, max=2.5, step=0.05),
+                    io.Int.Input("smooth_window", display_name="Smooth Window", default=d["smooth_window"],
+                                 min=1, max=31, step=2),
+                    io.Combo.Input("paste_region", display_name="Stage 1 Paste Region",
+                                   options=["face_ellipse", "face_hull", "face_semantic", "face_only"],
+                                   default=d["paste_region"]),
+                    io.Int.Input("mask_dilation", display_name="Stage 1 Mask Dilation",
+                                 default=d["mask_dilation"], min=0, max=128, step=2),
+                    io.Int.Input("feature_mask_dilation", display_name="Stage 2 Mask Dilation",
+                                 default=d["feature_mask_dilation"], min=0, max=64, step=2),
+                    io.Int.Input("feather", display_name="Stage 1 Feather (Source px)",
+                                 default=d["feather"], min=0, max=128, step=2),
+                    io.Int.Input("feature_feather", display_name="Stage 2 Feather (Source px)",
+                                 default=d["feature_feather"], min=0, max=64, step=2),
+                    io.Float.Input("colour_match", display_name="Colour Match", default=d["colour_match"],
+                                   min=0.0, max=1.0, step=0.05),
+                    io.Combo.Input("blend_mode", display_name="Blend Mode",
+                                   options=["alpha", "multiband"], default=d["blend_mode"]),
+                    io.Float.Input("blend", display_name="Blend", default=d["blend"],
+                                   min=0.0, max=1.0, step=0.05),
+                    io.Int.Input("min_face_frames", display_name="Min Face Frames",
+                                 default=d["min_face_frames"], min=1, max=100),
+                    io.Int.Input("max_faces", display_name="Max Faces (0 = All)",
+                                 default=d["max_faces"], min=0, max=32),
+                    io.Boolean.Input("vae_roundtrip_cancel", display_name="Cancel VAE Roundtrip",
+                                     default=d["vae_roundtrip_cancel"]),
+                    io.Boolean.Input("use_pipeline_refmods", display_name="Use Pipeline RefMods",
+                                     default=d["use_pipeline_refmods"]),
+                    io.Boolean.Input("identity_match", display_name="Identity Match RefMods",
+                                     default=d["identity_match"]),
+                    io.Combo.Input("face_spectral", display_name="Face Spectral",
+                                   options=["inherit", "off", "on", "speed"], default=d["face_spectral"]),
+                    io.Combo.Input("face_step_cache", display_name="Face Step Cache",
+                                   options=["inherit", "off", "liteca", "reuse", "tea", "taylor"],
+                                   default=d["face_step_cache"]),
+                ]),
+            ], tooltip="auto uses optimal coarse-to-fine defaults; custom exposes all Stage 1 and Stage 2 parameters."),
+        ], extra_inputs=[
+            io.Custom("H3_REF_MODS").Input("refmods", optional=True,
+                                           tooltip="Optional Ref2VA H3_REF_MODS input to preserve face identity across both stages."),
+        ])
+
+    @classmethod
+    def execute(cls, options=None, refmods=None, enabled=True,
+                coarse_canvas=DEFAULT_FACE_REFINE_V2["coarse_canvas"],
+                coarse_steps=DEFAULT_FACE_REFINE_V2["coarse_steps"],
+                coarse_denoise=DEFAULT_FACE_REFINE_V2["coarse_denoise"],
+                feature_canvas=DEFAULT_FACE_REFINE_V2["feature_canvas"],
+                feature_steps=DEFAULT_FACE_REFINE_V2["feature_steps"],
+                feature_denoise=DEFAULT_FACE_REFINE_V2["feature_denoise"],
+                tuning=None):
+        mode = (tuning or {}).get("tuning", "auto")
+        if mode not in ("auto", "custom"):
+            raise ValueError("Face refine V2 tuning must be auto or custom.")
+        extra = {k: v for k, v in (tuning or {}).items() if k != "tuning"} if mode == "custom" else {}
+        config = {
+            **DEFAULT_FACE_REFINE_V2,
+            **extra,
+            "region": "face",
+            "enabled": bool(enabled),
+            "two_stage": True,
+            "coarse_canvas": int(coarse_canvas),
+            "coarse_steps": int(coarse_steps),
+            "coarse_denoise": float(coarse_denoise),
+            "feature_canvas": int(feature_canvas),
+            "feature_steps": int(feature_steps),
+            "feature_denoise": float(feature_denoise),
+        }
+        if config["enabled"]:
+            for name in ("coarse_canvas", "feature_canvas"):
+                if config[name] < 256 or config[name] % 32:
+                    raise ValueError(f"Face refine V2 {name} must be at least 256 and a multiple of 32.")
+            for name in ("coarse_denoise", "feature_denoise"):
+                if not 0.0 <= config[name] <= 1.0:
+                    raise ValueError(f"Face refine V2 {name} must be between 0 and 1.")
+            for name in ("coarse_steps", "feature_steps"):
+                if config[name] < 0:
+                    raise ValueError(f"Face refine V2 {name} cannot be negative.")
+        return refine_settings_output("face_refine", config, options, refmods)
+
+
+class TelaBodyRefineSettings(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        d = DEFAULT_BODY_REFINE
+        return settings_schema(
+            "MieTelaBodyRefineSettings", "Tela Body Refine Settings",
+            description="Refine detected people at higher resolution before Face Refine, keeping audio and background fixed.",
+            inputs=[
+            io.Boolean.Input("enabled", display_name="Enable Body Refine", default=True,
+                             tooltip="Refine every detected person at a higher resolution, keeping audio and background fixed. "
+                                     "Runs before Face Refine. Works on FL2VA and Ref2VA V2 samplers and Continuum."),
+            io.Float.Input("denoise", display_name="Denoise", default=d["denoise"], min=0.0, max=1.0, step=0.01,
+                           tooltip="Higher values redraw clothing, hands and anatomy more freely."),
+            io.DynamicCombo.Input("tuning", display_name="Tuning", options=[
+                io.DynamicCombo.Option("auto", []),
+                io.DynamicCombo.Option("custom", [
+                    io.Combo.Input("detector", display_name="Person Detector",
+                                   options=["auto", *(n for n in fallback_detector_list() if n != "none")],
+                                   tooltip="A YOLO -seg model follows the silhouette. Box-only models blend a rectangle."),
+                    io.Float.Input("confidence", display_name="Confidence", default=d["confidence"], min=0.05, max=0.95, step=0.05),
+                    io.Int.Input("max_faces", display_name="Max People (0 = All)", default=d["max_faces"], min=0, max=32),
+                    io.Int.Input("canvas_size", display_name="Canvas Size (0 = Auto)", default=d["canvas_size"],
+                                 min=0, max=1280, step=32,
+                                 tooltip="Auto follows each person's size, up to 1 MP. Other values set the square root of the area."),
+                    io.Int.Input("steps", display_name="Refine Steps", default=d["steps"], min=1, max=50),
+                    io.Float.Input("padding", display_name="Crop Padding", default=d["padding"], min=1.0, max=2.5, step=0.05),
+                    io.Int.Input("mask_dilation", display_name="Mask Dilation", default=d["mask_dilation"], min=0, max=128, step=2),
+                    io.Int.Input("feather", display_name="Feather (Source px)", default=d["feather"], min=0, max=128, step=2),
+                    io.Float.Input("colour_match", display_name="Colour Match", default=d["colour_match"], min=0.0, max=1.0, step=0.05),
+                    io.Float.Input("blend", display_name="Blend", default=d["blend"], min=0.0, max=1.0, step=0.05),
+                ]),
+            ], tooltip="auto picks the detector, a person-shaped canvas and the silhouette mask."),
+        ], extra_inputs=[
+            io.Custom("H3_REF_MODS").Input("refmods", optional=True,
+                                           tooltip="Optional Ref2VA RefMods for body and clothing. Pipeline RefMods are not used here."),
+        ])
+
+    @classmethod
+    def execute(cls, enabled=True, denoise=DEFAULT_BODY_REFINE["denoise"], tuning=None, options=None, refmods=None):
+        custom = dict(tuning or {"tuning": "auto"})
+        mode = custom.pop("tuning", None)
+        if mode not in ("auto", "custom"):
+            raise ValueError("Body refine tuning must be auto or custom.")
+        config = {**DEFAULT_BODY_REFINE, **(custom if mode == "custom" else {}), "enabled": enabled, "denoise": denoise}
+        if enabled:
+            if not 0.0 <= denoise <= 1.0:
+                raise ValueError("Body refine denoise must be between 0 and 1.")
+            if config["steps"] < 1:
+                raise ValueError("Body refine steps must be a positive integer.")
+            if config["canvas_size"] and (config["canvas_size"] < 256 or config["canvas_size"] % 32):
+                raise ValueError("Body refine canvas size must be 0 for auto, or at least 256 and a multiple of 32.")
+        return refine_settings_output("body_refine", config, options, refmods)
 
 
 class TelaGuidanceSettings(io.ComfyNode):
@@ -885,7 +1235,7 @@ class TelaSamplerV2(TelaRuntimeNode):
                                optional=True, advanced=True),
                 io.Sigmas.Input("sigmas", display_name="Sigmas", optional=True, tooltip="Overrides scheduler and step count."),
                 io.Sampler.Input("sampler_override", display_name="Sampler Override", optional=True,
-                                 tooltip="Connect KSamplerSelect set to Euler, LCM or res_multistep."),
+                                 tooltip="Connect KSamplerSelect set to Euler, LCM, res_multistep or er_sde."),
                 io.Int.Input("width", optional=True, default=960, min=32, max=16384, step=32),
                 io.Int.Input("height", optional=True, default=544, min=32, max=16384, step=32),
                 io.Int.Input("length", optional=True, default=124, min=5, max=3600, step=17,

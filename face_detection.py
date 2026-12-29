@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from comfy import model_management
 from comfy_api.latest import io
 
+from . import native_accel
 from .h3_canvas import original_file, video_size, file_frames
 
 Track = io.Custom("MIE_TELA_FACE_TRACK")
@@ -111,6 +112,9 @@ def draw_face(mask, box, margin, max_fraction, protect):
     if bw / w > max_fraction or bh / h > max_fraction:
         return False
     rx, ry = bw * (0.5 + margin), bh * (0.5 + margin)
+    fast = native_accel.draw_face_ellipse_f32(mask, x, y, rx, ry, protect)
+    if fast is not None:
+        return fast
     a, b = max(0, int(x - rx)), max(0, int(y - ry))
     c, d = min(w, math.ceil(x + rx)), min(h, math.ceil(y + ry))
     yy, xx = np.ogrid[b:d, a:c]
@@ -269,16 +273,18 @@ class TelaFaceBlend(io.ComfyNode):
             model_management.throw_exception_if_processing_interrupted()
             if i >= len(images) or frame.shape[:2] != images.shape[1:3]:
                 raise ValueError("FaceFix frame size or count differs from the tracked source.")
-            base = frame[..., :3].to(images)
             weight = track.weights[i]
             if weight == 0:
-                out[i].copy_(base)
-            elif track.protect is None:
-                torch.lerp(base, images[i], weight, out=out[i])
+                out[i].copy_(frame[..., :3].to(images))
             else:
-                shield = track.protect[i % len(track.protect)].to(images).clamp(0, 1)
-                alpha = weight * (1 - shield[..., None])
-                out[i].copy_(torch.where(alpha == 0, base, torch.lerp(base, images[i], alpha)))
+                shield = track.protect[i % len(track.protect)] if track.protect is not None else None
+                if not native_accel.face_blend_frame_f32(frame, images[i], out[i], weight, shield):
+                    base = frame[..., :3].to(images)
+                    if shield is None:
+                        torch.lerp(base, images[i], weight, out=out[i])
+                    else:
+                        alpha = weight * (1 - shield.to(images).clamp(0, 1)[..., None])
+                        out[i].copy_(torch.where(alpha == 0, base, torch.lerp(base, images[i], alpha)))
             count += 1
         if count != len(images):
             raise ValueError("Original video frame count changed.")

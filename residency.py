@@ -324,6 +324,14 @@ class ResidentWorker:
             after = free_bytes()
             elapsed = monotonic() - started
             retained = after >= required
+            if not retained and after > 0:
+                # Some decoders (e.g. CrispVAE) ask ComfyUI for a fixed 8 GiB even on an 8 GiB GPU
+                # where OS/display memory makes 8 GiB free physically impossible. Closing the parked
+                # worker cannot satisfy that request and only forces a cold DiT reload on the next step.
+                from .backend import _cuda_free_total_bytes
+                info = _cuda_free_total_bytes(self.device)
+                if info is not None and info[1] > 0 and required >= info[1] * 0.90 and after >= info[1] * 0.75:
+                    retained = True
             logger.info("[Mie-Tela] Parked worker pid=%s in %.2fs: %.0f MiB free, %s",
                         pid, elapsed, after / 2**20,
                         "retaining worker" if retained else "still short, closing worker")
@@ -386,7 +394,11 @@ class ResidentWorker:
             # Hold the busy claim so our own pressure hook cannot evict this worker.
             # A warm worker already holds its weights, which cudaMemGetInfo() does not count as
             # free, so the handoff only needs to make room for the headroom then.
-            prepare(resident_warm=self.is_warm(engine_key))
+            warm = self.is_warm(engine_key)
+            override_budget = prepare(resident_warm=warm)
+            effective_key = engine_key
+            if isinstance(override_budget, str) and override_budget:
+                effective_key = _engine_key_with_vram_budget(engine_key, override_budget)
             if self.process is None:
                 self._start(command, env, key)
 
@@ -402,6 +414,8 @@ class ResidentWorker:
                     sequence = _read_live_preview(preview_file, sequence, last_progress, on_progress, on_media)
 
                 message = dict(config=str(config), output=str(output), device=self.device.index or 0)
+                if isinstance(override_budget, str) and override_budget:
+                    message["vram_budget_override"] = override_budget
                 if cancellable:
                     self.cancel_request.unlink(missing_ok=True)
                     message["cancel"] = str(self.cancel_request)
@@ -413,7 +427,7 @@ class ResidentWorker:
                 except (RuntimeError, OSError):
                     raise
                 except BaseException:
-                    idle = cancellable and self._stop_render(check_interrupted, engine_key)
+                    idle = cancellable and self._stop_render(check_interrupted, effective_key)
                     raise
                 finally:
                     self._copy_log(log)
@@ -421,13 +435,22 @@ class ResidentWorker:
                 raise RuntimeError(f"Tela did not produce {description}.")
             # The engine now holds this configuration's weights until the next park or close.
             self.released = False
-            self.engine_key = engine_key
+            self.engine_key = effective_key
         except (RuntimeError, OSError) as error:
             if isinstance(error, WorkerUnavailable):
                 raise
             if self.process is not None:
                 self._close("render failed")
-            raise RuntimeError(f"Tela failed to produce {description}. Log: {log_path}\n{error}") from error
+            if __package__:
+                fr = sys.modules.get(f"{__package__}.face_refine")
+                if fr is not None and callable(getattr(fr, "release_face_refine_vram", None)):
+                    fr.release_face_refine_vram()
+                rr = sys.modules.get(f"{__package__}.refmod_replay")
+                if rr is not None and callable(getattr(rr, "clear_cache", None)):
+                    rr.clear_cache()
+            from .backend import format_tela_error
+            detail = format_tela_error(str(error), spill_dir=(env or {}).get("TELA_SPILL_DIR"))
+            raise RuntimeError(f"Tela failed to produce {description}. Log: {log_path}\n{detail}") from error
         except BaseException:
             # An idle worker keeps its engine: the render was not sent yet, or Tela has stopped it.
             # A busy one reads "stop" only after its render, so there is nothing to wait for.
@@ -449,13 +472,39 @@ _memory_hook_active = False
 
 
 def release_all_workers(reason="release requested"):
+    if __package__:
+        fr = sys.modules.get(f"{__package__}.face_refine")
+        if fr is not None:
+            if callable(getattr(fr, "release_face_refine_vram", None)):
+                fr.release_face_refine_vram()
+            if callable(getattr(fr, "clear_text_cond_cache", None)):
+                fr.clear_text_cond_cache()
+        rr = sys.modules.get(f"{__package__}.refmod_replay")
+        if rr is not None and callable(getattr(rr, "clear_cache", None)):
+            rr.clear_cache()
     with _workers_lock:
         workers = tuple(_workers.values())
     for worker in workers:
         worker.request_stop(reason)
 
 
-atexit.register(release_all_workers)
+def shutdown_and_cleanup(reason="ComfyUI shutdown"):
+    release_all_workers(reason)
+    if __package__:
+        ac = sys.modules.get(f"{__package__}.amafloat_checkpoint")
+        if ac is None:
+            try:
+                from . import amafloat_checkpoint as ac
+            except Exception:
+                ac = None
+        if ac is not None and callable(getattr(ac, "cleanup_disk_caches", None)):
+            try:
+                ac.cleanup_disk_caches()
+            except Exception:
+                logger.debug("[Mie-Tela] Disk cache cleanup failed on shutdown", exc_info=True)
+
+
+atexit.register(shutdown_and_cleanup)
 
 
 def _plural(count, noun):
@@ -553,11 +602,13 @@ def register_lifecycle(server):
             except (ValueError, TypeError, OSError):
                 return response
             if isinstance(payload, dict) and (payload.get("unload_models") or payload.get("free_memory")):
+                from .refmod_replay import clear_cache
+                clear_cache()
                 await asyncio.to_thread(release_all_workers, "ComfyUI asked to unload models")
         return response
 
     async def stop(_app):
-        await asyncio.to_thread(release_all_workers, "ComfyUI shutdown")
+        await asyncio.to_thread(shutdown_and_cleanup, "ComfyUI shutdown")
 
     app.middlewares.append(free_tela)
     app.on_shutdown.append(stop)
@@ -607,21 +658,33 @@ def engine_configuration_key(config, abi):
     return EngineKey(kind, full, weights_key(full))
 
 
+def _engine_key_with_vram_budget(engine_key, budget):
+    if engine_key is None or not budget:
+        return engine_key
+    full = tuple(f"vram-budget={budget}" if opt.startswith("vram-budget=") else opt for opt in engine_key.full)
+    if not any(opt.startswith("vram-budget=") for opt in full):
+        full = (*full, f"vram-budget={budget}")
+    return EngineKey(engine_key.kind, full, weights_key(full))
+
+
 def try_resident_task(executable, library, config, output, model_management, description, *,
                       residency_policy=AUTOMATIC, progress_file=None, preview_file=None, on_progress=None, on_media=None,
                       vram_budget=None, keep_comfy_models=False):
-    from .backend import manual_runtime_identity, prepare_vram_for_subprocess, tela_subprocess_env
+    from .backend import (fit_vram_budget_for_preflight, manual_runtime_identity,
+                          prepare_vram_for_subprocess, tela_subprocess_env)
 
     worker_script = str(Path(__file__).with_name("latent_worker.py"))
     env = tela_subprocess_env(executable, library=library)
-    # A running worker cannot inherit newly installed media tools.
-    media_key = tuple((env or {}).get(k) for k in ("TELA_FFMPEG", "TELA_FFPROBE", "PATH"))
+    # A running worker cannot inherit newly installed media tools or a redirected spill dir.
+    media_key = tuple((env or {}).get(k) for k in ("TELA_FFMPEG", "TELA_FFPROBE", "PATH", "TELA_SPILL_DIR"))
     check = model_management.throw_exception_if_processing_interrupted
     residency_policy = normalize_residency(residency_policy)
 
     def prepare(resident_warm=False):
         prepare_vram_for_subprocess(model_management, device=device, vram_budget=vram_budget,
                                     keep_comfy_models=keep_comfy_models, resident_warm=resident_warm)
+        return fit_vram_budget_for_preflight(vram_budget, model_management, device=device,
+                                             resident_warm=resident_warm)
 
     if _memory_hook_active and sys.platform in ("win32", "linux"):
         device = model_management.get_torch_device()
