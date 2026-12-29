@@ -13,7 +13,7 @@ from .refine_request import AUDIO_SHIFT, H3_FPS, matches_audio_grid, split_laten
 from .residency import normalize_residency
 from .sampler_node import (
     ATTENTION_MODES, BASE_VRAM_BUDGETS, PICTURE_SIZE_MODES, ResidencyPolicyInput, additional_reference_audio_input,
-    parse_gpu_limit, picture_settings, video_settings,
+    parse_gpu_limit, picture_settings, preview_frames_input, video_settings,
     model_weight_inputs, persona_pack_input, ref2va_frame_inputs, residency_input, sample_h3, sampler_output_ports,
 )
 
@@ -496,7 +496,7 @@ class TelaPreviewSettings(io.ComfyNode):
             io.Float.Input("preview_interval", display_name="Refresh Interval (s)",
                            default=PREVIEW_DEFAULTS["interval"], min=0.25, max=10.0, step=0.25),
             io.Int.Input("preview_size", display_name="Long Edge", default=PREVIEW_DEFAULTS["size"], min=64, max=1024, step=8),
-            io.Int.Input("preview_frames", display_name="Frames", default=PREVIEW_DEFAULTS["frames"], min=1, max=16),
+            preview_frames_input("Frames"),
             io.Int.Input("preview_fps", display_name="Playback FPS", default=PREVIEW_DEFAULTS["fps"], min=1, max=30),
             io.Combo.Input("preview_decoder", display_name="Decoder", options=PREVIEW_DECODERS,
                            default=PREVIEW_DEFAULTS["decoder"], tooltip=PREVIEW_TOOLTIP),

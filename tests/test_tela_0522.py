@@ -149,6 +149,36 @@ class RuntimeContracts(unittest.TestCase):
             self.assertNotIn(option, reset)
         self.assertFalse(any(s.startswith(b"window-") for s in reset))
 
+    def test_preview_frame_range_and_default(self):
+        for cls in (sampler.TelaFL2VASampler, sampler.TelaRef2VASampler, v2.TelaPreviewSettings):
+            with self.subTest(node=cls.__name__):
+                frames = next(i for i in cls.define_schema().inputs if i.id == "preview_frames")
+                self.assertEqual((frames["min"], frames["max"], frames["default"]), (1, 128, 1))
+
+    def test_long_native_preview_respects_available_frames(self):
+        settings = dict(native_path="tiny", frames=128, fps=3, size=64, factors=[], bias=[])
+        for length, density in ((384, 8), (124, 24)):
+            self.assertEqual(worker.preview_option(dict(live_preview=settings, frames=length)),
+                             f"preview=tiny:fps={density}")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "preview.json"
+            for available in (32, 128, 160):
+                rgb = np.zeros((available, 32, 64, 3), dtype=np.uint8)
+                for i, frame in enumerate(rgb):
+                    frame[:, i % 56:i % 56 + 8] = 255
+
+                def get(engine, ptr, count, width, height, fps):
+                    c.cast(ptr, c.POINTER(worker.RGB))[0] = rgb.ctypes.data_as(worker.RGB)
+                    count._obj.value, height._obj.value, width._obj.value = rgb.shape[:3]
+                    return 0
+
+                event = worker.ProgressEvent(decoded_rgb=rgb[0].ctypes.data_as(worker.RGB), decoded_w=64, decoded_h=32)
+                view = worker.LivePreview(dict(settings, path=str(path)), path, Mock(tela_get_preview_frames=Mock(side_effect=get)))
+                view.submit(event, (1, 6))
+                with Image.open(BytesIO(base64.b64decode(json.loads(path.read_text())["webp"]))) as image:
+                    self.assertEqual(image.n_frames, min(available, 128))
+                path.unlink()
+
     def test_native_preview_density_and_no_frame(self):
         settings = dict(native_path="C:/a/taeh3.safetensors", frames=4, fps=30, factors=[], bias=[])
         self.assertEqual(worker.preview_option({"live_preview": settings, "frames": 124}),

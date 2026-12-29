@@ -324,6 +324,17 @@ def add_frame_guides(conditions, geometry, first, last, *, video_vae, vae_cache=
     return conditions
 
 
+def preview_frames_input(display_name, **kwargs):
+    return io.Int.Input(
+        "preview_frames", display_name=display_name, default=PREVIEW_DEFAULTS["frames"], min=1, max=128,
+        tooltip="1 shows a still. Higher values request up to this many frames per video preview. "
+                "The decoder may return fewer. More frames can slow sampling and increase data transfer.\n"
+                "1 显示静帧。大于 1 时表示每次视频预览的最大帧数，实际帧数取决于解码器和当前采样窗口。"
+                "帧数越多，传输量越大，采样可能变慢。",
+        **kwargs,
+    )
+
+
 def sampler_schema(node_id, display_name, model_type=None):
     from comfy import samplers
 
@@ -408,9 +419,7 @@ def sampler_schema(node_id, display_name, model_type=None):
                            default=PREVIEW_DEFAULTS["interval"], min=0.25, max=10.0, step=0.25, **preview_widget),
             io.Int.Input("preview_size", display_name="Preview Long Edge",
                          default=PREVIEW_DEFAULTS["size"], min=64, max=1024, step=8, **preview_widget),
-            io.Int.Input("preview_frames", display_name="Preview Frames",
-                         default=PREVIEW_DEFAULTS["frames"], min=1, max=16,
-                         tooltip="Use more than one frame for an animated preview.", **preview_widget),
+            preview_frames_input("Preview Frames", **preview_widget),
             io.Int.Input("preview_fps", display_name="Preview Playback FPS",
                          default=PREVIEW_DEFAULTS["fps"], min=1, max=30, **preview_widget),
             io.Combo.Input("preview_decoder", display_name="Preview Decoder",
