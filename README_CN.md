@@ -88,7 +88,7 @@
 
 | 你想做什么 | 从这里开始 |
 |---|---|
-| 从一段视频取人物和动作，从另一段取场景 | [双视频参考 V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json)。在提示词里写清每段提供什么。示例将 **Video Megapixels** 设为每路 0.23 MP，所有视频共用这个设置，也可以用 **Video N Megapixels** 单独设定其中一段。节点默认值仍为 0。 |
+| 从一段视频取人物和动作，从另一段取场景 | [双视频参考 V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json)。在提示词里写清每段提供什么。示例中，视频 1 继承 **Video Megapixels** 的 0.23 MP，视频 2 通过 **Video 2 Megapixels** 单独设为 0.12 MP。节点默认值仍为 0。 |
 | 给多个角色提供声样 | [四份声样 V2](example_workflows/Tela%20Ref2VA%20Four%20Voices%20V2.json)。**Video Audio** 选 Include 时，带音轨的视频先占用音频编号。模型有时会把声样分给其他角色。 |
 
 - **Ref2VA References V2** 最多接 16 段参考视频和 16 份独立声样。独立二采和 Segment Sampler 也能使用多路参考。V1 的接口保持不变。[参考素材与编号](#连接多个-lora-和参考素材)

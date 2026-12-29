@@ -585,8 +585,10 @@ for (const file of graphs) {
             "video_audio", "persona_pack", "lock_start_s", "lock_end_s",
             ...Array.from({ length: 9 }, (_, i) => [`size_mode_${i}`, `megapixels_${i}`, `prompt_only_${i}`]).flat(),
             "video_megapixels",
+            ...Array.from({ length: 16 }, (_, i) => [`video_megapixels_${i}`, `video_prompt_only_${i}`]).flat(),
         ]);
-        assert.equal(refs.widgets_values.at(-1), 0.23);
+        assert.deepEqual(refs.widgets_values.slice(31, 36), [0.23, 0, false, 0.12, false]);
+        assert.deepEqual(refs.widgets_values.slice(36), Array.from({ length: 14 }, () => [0, false]).flat());
         assert.deepEqual(refs.widgets_values, Object.values(refs.widgets_values_named));
         assert.match(graph.nodes.find(n => n.type === "PrimitiveStringMultiline").widgets_values[0],
             /<Video 1> only for the woman[\s\S]+<Video 2> only for the street[\s\S]+Do not use the background of <Video 1>/);

@@ -88,7 +88,7 @@ Update the plugin and restart ComfyUI. Existing workflows keep their connections
 
 | Goal | Start here |
 |---|---|
-| Take a person and motion from one video and the setting from another | [Two reference videos V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json). Describe what each clip contributes. The example sets **Video Megapixels** to 0.23 MP per clip. All clips share this setting unless **Video N Megapixels** sets another area for one of them. The node default remains 0. |
+| Take a person and motion from one video and the setting from another | [Two reference videos V2](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json). Describe what each clip contributes. Video 1 inherits 0.23 MP from **Video Megapixels**. **Video 2 Megapixels** sets the background to 0.12 MP. The node defaults remain 0. |
 | Supply voice samples for several characters | [Four voices V2](example_workflows/Tela%20Ref2VA%20Four%20Voices%20V2.json). With **Video Audio** set to Include, video soundtracks take the first audio numbers. The model can still assign a voice to the wrong character. |
 
 - **Ref2VA References V2** accepts up to 16 guide videos and 16 standalone audio clips. Independent refinement and Segment Sampler can also use multiple references. V1 sockets are unchanged. [Reference numbering](#connect-references-and-loras)
