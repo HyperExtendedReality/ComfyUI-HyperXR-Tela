@@ -4,7 +4,7 @@
 
 [Tela upstream project](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 release](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**Plugin version 0.28.4** · 2026-12-27
+**Plugin version 0.29.0** · 2026-12-29
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,6 +33,18 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 
 ## Release history
 
+### Changes in 0.29.0 · Continue from a latent
+
+- **Tela Extend Settings** now accepts a sampler's **AV Latent** for picture and sound or **Video Latent** for picture alone. Try [Extend Latent V2](example_workflows/Tela%20Extend%20Latent%20V2.json) or [compare both paths in the bakery](example_workflows/Tela%20Latent%20Continuation%20Comparison.json). Latent input requires Tela v0.6.1+.
+- **Ref2VA References V2** adds **Megapixels** and **Prompt Only** per video under Advanced. The [two-video example](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json) uses 0.23 MP for motion and 0.12 MP for the setting.
+- **Preview Settings** and V1 video samplers now accept up to 128 preview frames. The default stays at 1. Larger previews take more time and memory to transfer.
+- **Check Runtime** suggests a newer recommended build for eligible plugin-managed installs. It leaves the installed runtime in place.
+
+Update the plugin, restart ComfyUI and refresh the browser. Use **Update Tela** if needed. Thanks to [chobitsnerv](https://github.com/chobitsnerv) for PRs #97, #98 and #101.
+
+<details>
+<summary>Earlier releases · 0.28.4 through 0.18.0</summary>
+
 ### Changes in 0.28.4 · Canvas upscaling, Viggle pins and preview options
 
 - **H3 Canvas** with a mask now returns the second pass at the requested size when using Native Upscale (Tela v0.5.24+). Same-size refinement keeps the original dimensions.
@@ -42,9 +54,6 @@ Use the official Tela runtime in ComfyUI to generate videos with audio, edit ima
 - Runtime startup errors include more detail. The README and tooltips clarify seed behavior, memory settings and attention precision.
 
 Update the plugin and restart ComfyUI. Tela v0.6.1 remains the recommended runtime. Thanks to [chobitsnerv](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/94) for these contributions.
-
-<details>
-<summary>Earlier releases · 0.28.3 through 0.18.0</summary>
 
 ### Changes in 0.28.3 · Dense attention precision
 
@@ -343,6 +352,23 @@ The source clip is on the left. The result on the right uses the same clip and a
 | **[Segment · Continue across three clips](example_workflows/Tela%20Segment%20Continuation.json)** | **[Two Stage · Refine an existing latent](example_workflows/Tela%20H3%20Two%20Stage%20V2.json)** |
 | ![A boy with a green backpack walks past rows of bread and doughnuts](assets/examples/segment-bakery.webp) | ![A tabby turns from the window to look at the camera](assets/examples/two-stage-cat.webp) |
 | Follow the boy’s stride as the bakery display changes. Each continuation reused 39 frames of video and audio history. The assembled clip runs for 294 frames (12.25 s) at 672 × 384. | Ref2VA generated the cat with Pika 6. The LMS upscaler enlarged the latent, then a separate FL2VA sampler ran three Euler steps at denoise 0.2. This shorter test produced 56 frames at 1344 × 768. |
+
+### Three bakery segments · Native Extend vs. Segment Sampler
+
+**Native Extend is on the left, Segment Sampler on the right.** Both were rendered again on Tela v0.6.1 with the prompts, seeds and size from the bakery demo above. Watch the red sneakers and the moving display at **5.17 s** and **8.71 s**.
+
+![Synchronized bakery clips with native Extend on the left and Segment Sampler on the right](assets/examples/bakery-comparison.webp)
+
+[Native Extend with audio](assets/examples/bakery-extend.mp4) · [Segment Sampler with audio](assets/examples/bakery-segment.mp4) · [Render both in one workflow](example_workflows/Tela%20Latent%20Continuation%20Comparison.json)
+
+| | Native Extend | Segment Sampler |
+|---|---|---|
+| Setup | Connect the previous AV Latent to **Source** on **Tela Extend Settings** for the V2 sampler. Tail, 39 frames, position 0, Include Audio on, Soft off | Connect the previous AV Latent to **previous**. Use `audio_video`, 39 history frames and drift control `off` |
+| When to use it | Place a locked region in a V2 workflow or switch to soft guidance | Control picture and sound separately, adjust drift control or save each segment for later refinement |
+
+The two paths share A. Each generates B and then continues from its own B into C. Both use FL2VA + Pika 6 with seeds 192614, 192615 and 192616. Each segment has 124 frames. After trimming both overlaps, each path joins the latents and decodes once with the same video VAE. Both outputs are **672 × 384, 24 fps, 294 frames, 12.25 s**. The animated preview plays at 12 fps.
+
+The stride and scrolling display look similar here. Both paths show a larger frame change at the first join than in nearby frames. The second join looks like the surrounding motion. Both generated pink doughnuts and missed the strawberry cakes requested in C. This example alone cannot establish which method is more stable.
 
 ### Ideogram 4.6 · From references to a finished image
 

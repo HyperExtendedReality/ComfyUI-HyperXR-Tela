@@ -935,10 +935,29 @@ for (const file of graphs) {
         assert.equal(resolution.type, "ResolutionSelector", file);
         assert.equal(source(canvas, "height", 1), resolution, file);
         const portrait = resolution.widgets_values[0] === "9:16 (Portrait Widescreen)";
-        const [w, h] = portrait ? [544, 960] : [960, 544];
+        const bakery = file === "Tela Latent Continuation Comparison.json";
+        const [w, h] = bakery ? [672, 384] : portrait ? [544, 960] : [960, 544];
         // The sound of a latent tail lines up with the join when its source has 39 + 51 n frames.
         const [seconds, length] = file === "Tela Extend Latent V2.json" ? [5.8, 141] : [5, 124];
-        assert.deepEqual(resolution.widgets_values, [portrait ? "9:16 (Portrait Widescreen)" : "16:9 (Widescreen)", 0.5, 32], file);
+        assert.deepEqual(resolution.widgets_values, [portrait ? "9:16 (Portrait Widescreen)" : "16:9 (Widescreen)", bakery ? 0.25 : 0.5, 32], file);
+        if (bakery) {
+            // Share only A. Each C must take the AV latent from its own B.
+            const control = nodes.get(7);
+            assert.deepEqual(control.widgets_values, ["audio_video", "off", 0.25, 39]);
+            for (const [seg, ext, prev, anchor, slot] of [[21, 92, 11, 11, 2], [31, 102, 21, 92, 3]]) {
+                const s = nodes.get(seg), e = nodes.get(ext), settings = sourceOptions(e);
+                assert.equal(source(s, "previous", 2), nodes.get(prev));
+                assert.equal(source(settings, "source", slot), nodes.get(anchor));
+                assert.deepEqual(settings.widgets_values, ["tail", 39, 0, true, false]);
+                assert.equal(source(s, "history_frames", 3), control);
+                assert.equal(source(settings, "frames", 3), control);
+                for (const key of ["model", "prompt", "samples"]) assert.equal(source(s, key, 0), source(e, key, 0));
+                for (const key of ["seed", "sampler", "steps", "video_shift", "audio_shift", "denoise"])
+                    assert.equal(s.widgets_values_named[key], e.widgets_values_named[key], key);
+            }
+            assert.equal(source(nodes.get(52), "vae", 0), source(nodes.get(112), "vae", 0));
+            assert.equal(graph.nodes.filter(n => n.type === "SaveVideo").length, 2);
+        }
         assert.deepEqual(canvas.widgets_values, [w, h, length], file);
         const frames = source(canvas, "length", 1);
         assert.equal(frames.type, "ComfyMathExpression", file);

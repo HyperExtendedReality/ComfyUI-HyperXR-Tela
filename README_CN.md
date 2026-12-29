@@ -4,7 +4,7 @@
 
 [Tela 官方项目](https://github.com/sfumato-ai/tela) · [Tela v0.6.1 发布页](https://github.com/sfumato-ai/tela/releases/tag/v0.6.1)
 
-**插件版本 0.28.4** · 2026-12-27
+**插件版本 0.29.0** · 2026-12-29
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -33,6 +33,18 @@
 
 ## 更新历史
 
+### 0.29.0 更新 · 从 Latent 直接续接
+
+- **Tela Extend Settings** 现在可以接采样器的 **AV Latent** 续接音画，也可以接 **Video Latent** 只续画面。试试 [Extend Latent V2](example_workflows/Tela%20Extend%20Latent%20V2.json) 或[面包店双路对比工作流](example_workflows/Tela%20Latent%20Continuation%20Comparison.json)。Latent 输入需要 Tela v0.6.1 及以上版本。
+- **Ref2VA References V2** 的高级选项支持为每路视频单独设置 **Megapixels** 和 **Prompt Only**。[双视频示例](example_workflows/Tela%20Ref2VA%20Two%20Reference%20Videos%20V2.json)用 0.23 MP 参考动作、0.12 MP 参考场景。
+- **Preview Settings** 和 V1 视频采样器的预览帧数上限提高到 128，默认仍为 1。帧数越多，预览传输耗时和内存占用越高。
+- **Check Runtime** 会在插件托管的运行时有合适的推荐新版时提示升级，保留当前安装的版本。
+
+请更新插件、重启 ComfyUI 并刷新浏览器。需要升级运行时时，点击 **Update Tela**。感谢 [chobitsnerv](https://github.com/chobitsnerv) 提交的 PR #97、#98 和 #101。
+
+<details>
+<summary>历史更新记录 · 0.28.4 至 0.18.0</summary>
+
 ### 0.28.4 更新 · 画布放大、Viggle 钉帧与预览选项
 
 - **H3 Canvas** 接入遮罩并配合原生放大时，现可按二阶段目标尺寸返回画面，需要 Tela v0.5.24 或更高版本。等尺寸精修仍保持原尺寸。
@@ -42,9 +54,6 @@
 - 运行时启动失败时会显示更具体的原因。补充了种子、内存和注意力精度等选项说明。
 
 更新插件并重启 ComfyUI 即可。推荐运行时仍为 Tela v0.6.1。感谢 [chobitsnerv](https://github.com/MieMieeeee/ComfyUI-Mie-Tela/pull/94) 的贡献。
-
-<details>
-<summary>历史更新记录 · 0.28.3 至 0.18.0</summary>
 
 ### 0.28.3 更新 · Dense 注意力精度
 
@@ -343,6 +352,23 @@ YOLO 示例用 `has_face` 在全片无有效人脸时直接输出原画。可选
 | **[Segment · 三段音画续接](example_workflows/Tela%20Segment%20Continuation.json)** | **[独立二采 · 放大并精修已有 latent](example_workflows/Tela%20H3%20Two%20Stage%20V2.json)** |
 | ![背绿色书包的男孩走过摆满面包和甜甜圈的柜台](assets/examples/segment-bakery.webp) | ![窗台上的狸花猫从窗外转头看向镜头](assets/examples/two-stage-cat.webp) |
 | 可以跟着男孩的脚步，看柜台上的面包如何逐渐换成甜甜圈。后两段各继承上一段末尾 39 帧的画面和对应音频。拼接后为 672 × 384、294 帧，共 12.25 秒。 | 先用 Ref2VA 和 Pika 6 生成猫咪，再用 LMS 放大 latent，交给独立的 FL2VA 采样器以 0.2 的降噪强度跑 Euler 3 步。本次缩短了测试时长，输出为 1344 × 768、56 帧。 |
+
+### 面包店三段续接 · 原生 Extend 与 Segment Sampler
+
+**左侧是原生 Extend，右侧是 Segment Sampler。** 两路都沿用上方面包店演示的提示词、种子和尺寸，在 Tela v0.6.1 上重新生成。看 **5.17 秒**和 **8.71 秒**两处接缝，留意红鞋落地和柜台移动的节奏。
+
+![面包店三段续接同步对比，左侧原生 Extend，右侧 Segment Sampler](assets/examples/bakery-comparison.webp)
+
+[原生 Extend 带声音的 MP4](assets/examples/bakery-extend.mp4) · [Segment Sampler 带声音的 MP4](assets/examples/bakery-segment.mp4) · [同一次运行生成两条视频的工作流](example_workflows/Tela%20Latent%20Continuation%20Comparison.json)
+
+| | 原生 Extend | Segment Sampler |
+|---|---|---|
+| 续接设置 | V2 采样器接 **Tela Extend Settings**，Source 接上一段 AV Latent。取尾部 39 帧，位置 0，开启 Include Audio，关闭 Soft | 上一段 AV Latent 接 **previous**，`audio_video`，历史 39 帧，漂移控制 `off` |
+| 适合的操作 | 在 V2 工作流中指定锁定位置，或切换为软引导 | 分开控制音画续接、调整漂移控制，或保存每段 latent 后继续精修 |
+
+两路共用首段 A，B、C 各自续接本路的上一段。FL2VA + Pika 6，种子依次为 192614、192615、192616。每段 124 帧，各路裁掉两次重叠后拼接 latent，再用同一个视频 VAE 各解码一次。两条成片均为 **672 × 384、24 fps、294 帧、12.25 秒**，预览动图为 12 fps。
+
+这次两路的步伐和柜台移动很接近。第一处接缝的帧间变化比附近稍大，第二处接近相邻帧的正常变化。两路都出现了粉色甜甜圈，第三段提示词里的草莓蛋糕都没出现。仅凭这组结果，无法判断哪种续接更稳定。
 
 ### Ideogram 4.6 · 单图编辑与多图合成
 
