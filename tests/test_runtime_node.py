@@ -256,6 +256,7 @@ class RuntimeNodeTest(unittest.TestCase):
                     self.assertEqual(result["source"], "shared")
                     self.assertEqual(result["active_build"], "cu128")
                     self.assertNotIn("previous_version", result)
+                    self.assertNotIn("recommended", result["status"])
                     self.assertEqual(runtime.runtime_build_choices(root)["choices"], [])
                     for operation in (runtime.update_runtime_status, runtime.rollback_runtime_status):
                         with self.assertRaisesRegex(RuntimeError, "Shared"):
@@ -379,6 +380,76 @@ class RuntimeNodeTest(unittest.TestCase):
             nodes.normalize_prompt_model_paths({"prompt": {"1": loader}})
         list_models.assert_not_called()
         self.assertEqual(loader["inputs"]["model_name"], model_name)
+
+
+class RecommendedVersionTest(unittest.TestCase):
+    def setUp(self):
+        self.node = load_plugin_module("runtime_node")
+        self.backend = load_plugin_module("backend")
+        self.install = load_plugin_module("install")
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name).resolve()
+        self.runtime = self.root / ".runtime"
+        self.enterContext(patch.object(sys, "platform", "win32"))
+        self.enterContext(patch("platform.machine", return_value="AMD64"))
+        self.enterContext(patch.object(self.node, "__file__", str(self.root / "runtime_node.py")))
+        self.enterContext(patch.object(self.backend, "__file__", str(self.root / "backend.py")))
+        self.enterContext(patch.object(self.backend, "_shared_runtime_root", return_value=None))
+        self.enterContext(patch.dict(os.environ, TELA_EXECUTABLE="", TELA_HOME=""))
+
+    def release(self, version, build="cu128", recommended=True):
+        return dict(version=version, cuda=build, recommended=recommended, abi=5, name=f"tela-{version}-{build}.zip")
+
+    def check(self, active, releases, *, source="managed", driver=13000):
+        """Install and activate one of the releases in the manifest. Return the recommendation in the check result."""
+        (self.root / "runtime_release.json").write_text(json.dumps({"win32": releases}), "utf8")
+        for name in self.install.required_runtime_files(active):
+            path = self.install.runtime_directory(self.runtime, active) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.install.activate_runtime(self.runtime, self.install.runtime_key(active))
+        version = active["version"].lstrip("v")
+        gpu = dict(name="GPU", library="tela.dll", version=version, abi_version=5)
+        with (patch.object(self.backend, "manual_runtime_identity", return_value=(version, 5)),
+              patch.object(self.node, "probe_tela_runtime", return_value=gpu),
+              patch.object(self.node, "detect_cuda_driver_version", return_value=driver)):
+            result = self.node.check_runtime_status()
+        self.assertTrue(result["runtime_ready"], result["status"])
+        self.assertEqual(result["source"], source)
+        lines = [line for line in result["status"].splitlines() if "recommended" in line]
+        self.assertEqual([part for part in result["summary"].split(" · ") if "recommended" in part], lines)
+        return lines
+
+    def test_an_older_managed_runtime_gets_the_recommended_version_of_its_build(self):
+        for build, other in (("cu128", "cu134"), ("cu134", "cu128")):
+            releases = [self.release("v0.9.3", other), self.release("v0.9.2", build),
+                        self.release("v0.9.1", build, recommended=False), self.release("v0.9.0", build)]
+            for active in releases[2:]:
+                with self.subTest(build=build, active=active["version"]):
+                    self.assertEqual(self.check(active, releases),
+                                     ["Tela v0.9.2 is recommended. Click Update Tela to install it."])
+
+    def test_the_recommended_and_a_newer_runtime_get_no_hint(self):
+        newest, older = self.release("v0.9.2"), self.release("v0.9.0")
+        self.assertEqual(self.check(newest, [newest, older]), [])
+        optional = self.release("v0.9.1", recommended=False)
+        self.assertEqual(self.check(optional, [optional, older]), [])
+
+    def test_a_manual_runtime_gets_no_hint(self):
+        releases = [self.release("v0.9.2"), self.release("v0.9.0")]
+        self.assertEqual(len(self.check(releases[1], releases)), 1)
+        executable = str(self.install.runtime_directory(self.runtime, releases[1]) / "bin/tela.exe")
+        with patch.dict(os.environ, TELA_EXECUTABLE=executable):
+            self.assertEqual(self.check(releases[1], releases, source="TELA_EXECUTABLE"), [])
+        self.install.write_selection(self.runtime / self.install.MANUAL_RUNTIME, {"executable": executable})
+        self.assertEqual(self.check(releases[1], releases, source="manual"), [])
+
+    def test_a_build_that_the_driver_cannot_run_is_not_recommended(self):
+        releases = [self.release("v0.9.2", "cu134"), self.release("v0.9.0", "cu134")]
+        for driver, count in ((13000, 1), (12080, 0), (None, 0)):
+            with self.subTest(driver=driver):
+                self.assertEqual(len(self.check(releases[1], releases, driver=driver)), count)
 
 
 if __name__ == "__main__":
